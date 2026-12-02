@@ -15,7 +15,10 @@ constexpr const char* kDefault =
 	"; enemies_see_partner = on: enemies attack your partner's character as well.\n"
 	"; partner_outline = on: your partner is outlined through walls when more than 12 m away.\n"
 	"; follow_chapter = on: the guest loads the host's chapter when they are in different chapters.\n"
-	"name=\npeer_ip=\nport=7777\npeer_port=7777\nshared_death=on\nenemies_see_partner=on\npartner_outline=on\nfollow_chapter=on\n";
+	"; auto_update = on: at game start download a newer signed version of the mod.\n"
+	"; puppet_mode = on: the copy has no walking of its own and is placed exactly at your partner every frame (F11 toggles).\n"
+	"; simulate_empty = on: test mode - the mod pretends the level has no NPC to copy (try F9 there).\n"
+	"name=\npeer_ip=\nport=7777\npeer_port=7777\nshared_death=on\nenemies_see_partner=on\npartner_outline=on\nfollow_chapter=on\nauto_update=on\nsimulate_empty=off\npuppet_mode=off\n";
 
 std::string Trim(std::string s) {
 	while (!s.empty() && strchr(" \t\r\n", s.back())) s.pop_back();
@@ -47,6 +50,8 @@ Config ParseConfig(const std::string& text) {
 		else if (key == "enemies_see_partner") c.enemiesSeePartner = On(value);
 		else if (key == "partner_outline") c.partnerOutline = On(value);
 		else if (key == "follow_chapter") c.followChapter = On(value);
+		else if (key == "puppet_mode") c.puppetMode = On(value);
+		else if (key == "simulate_empty") c.simulateEmpty = On(value);
 		else if (key == "auto_update") c.autoUpdate = On(value);
 	}
 	return c;

@@ -145,6 +145,7 @@ void Keys(uint64_t now) {
 	if (KeyPressed(VK_F6)) Leave();
 	if (KeyPressed(VK_F7)) coop::Request(Teleport);
 	if (KeyPressed(VK_F5)) coop::Request(LoadPartner);
+	if (KeyPressed(VK_F11)) partner::TogglePuppet();
 	if (KeyPressed(VK_F9)) {
 		Log("F9: spawn probe");
 		probe::Request();

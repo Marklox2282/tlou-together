@@ -10,6 +10,8 @@ struct Config {
 	bool sharedDeath = true;       // partner died -> reload own checkpoint too
 	bool enemiesSeePartner = true; // enemies attack the partner's copy
 	bool partnerOutline = true;    // outline the partner through walls when far
+	bool puppetMode = false;       // the copy is put exactly where the partner is every frame (no walking of its own)
+	bool simulateEmpty = false;    // test: pretend the level has no NPC spawners (no ordinary copy)
 	bool autoUpdate = true;        // download signed updates at game start
 	bool followChapter = true;     // guest loads the host's chapter when it differs
 };

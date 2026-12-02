@@ -11,6 +11,7 @@
 #include "game/looks.hpp"
 #include "game/spawners.hpp"
 #include "log.hpp"
+#include "ui/menu.hpp"
 
 using namespace engine;
 using coop::Loc;
@@ -118,6 +119,10 @@ bool Spawn(const std::string& look, const std::string& ownLook, const Loc& at, b
 		// Then use spawners whose own NPC lives now (Jackson: that gave Joel's copy at the host).
 		const bool liveOnly = g_vanished >= 2;
 		g_candidates = spawners::FindCopyCandidates(hero, g_bad, liveOnly);
+		if (coop::GetConfig().simulateEmpty && !g_candidates.empty()) {
+			Log("partner: simulate_empty=on - ignoring %zu spawners", g_candidates.size());
+			g_candidates.clear();
+		}
 		Log("partner: %zu spawners to make %s's copy from%s", g_candidates.size(), hero.empty() ? "the partner" : hero.c_str(),
 			liveOnly ? " (spawners of living people)" : "");
 	}
@@ -157,6 +162,14 @@ bool Spawn(const std::string& look, const std::string& ownLook, const Loc& at, b
 		return true;
 	}
 	return false;
+}
+
+std::atomic<bool> g_puppetFlip{ false };  // F11 flips the ini value
+bool g_wasPuppet = false;
+
+// Puppet mode: no walking of its own - every frame exactly where the partner was, facing the same way.
+void Puppet(const Loc& target) {
+	PlaceNpc(g_copy.npc, target.pos, target.rot);
 }
 
 void Follow(const Loc& target, uint64_t delay, uint64_t now) {
@@ -300,6 +313,7 @@ void Extras(const Config& cfg, const coop::PartnerView& p, const coop::MeView& m
 }  // namespace
 
 uint64_t Current() { return g_current; }
+void TogglePuppet() { g_puppetFlip = !g_puppetFlip; }
 uint64_t LastCopyShotMs() { return g_copyShotAt; }
 
 void Tick(const Config& cfg, const coop::PartnerView& p, const coop::MeView& me, uint64_t now) {
@@ -366,7 +380,15 @@ void Tick(const Config& cfg, const coop::PartnerView& p, const coop::MeView& me,
 		return;
 	}
 	if (now - g_copy.spawnedAt > 2500) g_vanished = 0;
-	Follow(target, delay, now);
+	const bool puppet = cfg.puppetMode != g_puppetFlip.load();
+	if (puppet != g_wasPuppet) {
+		g_wasPuppet = puppet;
+		g_follow.Reset();
+		Log("partner: puppet mode %s", puppet ? "on" : "off");
+		menu::Notify(puppet ? "Puppet mode on (F11 - off)" : "Puppet mode off", puppet ? "Режим марионетки включён (F11 - выкл.)" : "Режим марионетки выключен");
+	}
+	if (puppet) Puppet(target);
+	else Follow(target, delay, now);
 	if (!g_copy.npc) return;  // abandoned
 	Stance(p, target, now);
 	Extras(cfg, p, me, now);

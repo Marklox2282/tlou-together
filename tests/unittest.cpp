@@ -60,6 +60,9 @@ static void TestPacket() {
 }
 
 static void TestConfig() {
+	CHECK(!ParseConfig("").simulateEmpty && ParseConfig("simulate_empty=on").simulateEmpty);
+	CHECK(!ParseConfig("").puppetMode && ParseConfig("puppet_mode=on").puppetMode);
+	CHECK(ParseConfig("").autoUpdate && !ParseConfig("auto_update=off").autoUpdate);
 	const Config d = ParseConfig("");
 	CHECK(d.peerIp.empty() && d.port == 7777 && d.sharedDeath && d.enemiesSeePartner);
 	const Config c = ParseConfig("; comment\r\nname = Mark \r\npeer_ip=192.168.1.5\nport=8000\nshared_death=off\npartner_outline = 0\n");
