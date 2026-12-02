@@ -4,6 +4,8 @@
 #include <string>
 
 #include "game/engine.hpp"
+#include "game/looks.hpp"
+#include "game/spawners.hpp"
 #include "log.hpp"
 #include "ui/menu.hpp"
 
@@ -29,7 +31,7 @@ constexpr int kCount = static_cast<int>(sizeof(kVariants) / sizeof(kVariants[0])
 
 std::atomic<bool> g_request{ false };
 int g_next = 0;
-uint64_t g_obj = 0, g_lastMove = 0;
+uint64_t g_obj = 0, g_ref = 0, g_lastMove = 0;
 
 void Hide(uint64_t obj) {
 	Locator l{};
@@ -56,10 +58,11 @@ void Try(const coop::PartnerView& p, const coop::MeView& me) {
 		menu::Notify("F9: no look yet, try again in a few seconds", "F9: облика ещё нет, попробуйте через пару секунд");
 		return;
 	}
-	if (g_obj) {
-		Hide(g_obj);
-		g_obj = 0;
-	}
+	for (uint64_t* o : { &g_obj, &g_ref })
+		if (*o) {
+			Hide(*o);
+			*o = 0;
+		}
 	// One press tries the ways one after another until one gives a figure (the last tried is in the log
 	// if the game crashes). A way that worked is tried first next time.
 	float pos[3] = { me.loc.pos[0] + 2.0f, me.loc.pos[1], me.loc.pos[2] };
@@ -84,8 +87,24 @@ void Try(const coop::PartnerView& p, const coop::MeView& me) {
 				Log("probe: simple-npc-idle sent");
 			}
 			g_next = n;
-			menu::Notify("F9: a figure was made (way %s) - look 2 m to the side", "F9: фигура создана (способ %s) - посмотрите в 2 м сбоку",
-				std::to_string(n + 1));
+			// For comparison: the same kind of figure with an ordinary resident's look, 2 m on the other side
+			// and left standing. If it moves and Joel stays in T-pose, Joel's animations are what is missing.
+			const std::string hero = looks::HeroName(art);
+			const std::string ref = spawners::ArtWithPrefix(looks::IsFemaleHero(hero) ? "survivor-f-" : "survivor-m-");
+			if (!ref.empty()) {
+				float refPos[3] = { me.loc.pos[0] - 2.0f, me.loc.pos[1], me.loc.pos[2] };
+				const uint64_t refSid = Sid(ref.c_str());
+				const uint64_t refFrame = BoundFrame(refPos, me.loc.rot);
+				const uint64_t r = refFrame ? Call(g_dc.spawnObject, { v.typeFirst ? typeSid : refSid, v.typeFirst ? refSid : typeSid, refFrame, 0, 0 }) : 0;
+				Locator rl{};
+				if (r && NpcLocator(r, rl)) {
+					g_ref = r;
+					if (g_dc.simpleNpcIdle && v.type == kVariants[0].type) Call(g_dc.simpleNpcIdle, { r });
+				}
+				Log("probe: comparison figure %s: %016llX", ref.c_str(), static_cast<unsigned long long>(g_ref));
+			}
+			menu::Notify("F9: Joel is 2 m to the right, a resident 2 m to the left - which one is not in T-pose?",
+				"F9: Джоэл в 2 м справа, житель в 2 м слева - кто из них не в T-позе?");
 			return;
 		}
 	}
