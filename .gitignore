@@ -1,0 +1,5 @@
+build/
+build-*/
+build-config.txt
+*.log
+.vs/

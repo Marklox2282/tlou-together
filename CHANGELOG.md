@@ -1,0 +1,16 @@
+# Changelog
+
+## 1.0.0-beta — 2026-12-02 (Early Development)
+
+Rewritten from scratch in a clean codebase, based on what worked in tlou-together 0.43. Early beta — expect bugs and ongoing work.
+
+- Steam lobby by code or invite; MULTIPLAYER item in the game's menu (English and Russian).
+- The partner as an NPC copy: follows (walk/run/sprint, settle, pull, snap), crouch, weapon, shooting, flashlight,
+  outline.
+- Shared enemy damage and kills; shared death (optional).
+- F7 teleport, F5 load the partner's chapter; the guest loads the host's chapter by itself.
+- A version mismatch is shown in the lobby; no auto-update.
+- Unit tests and a network simulation test.
+- Fixed pose sequence reset when a partner restarts before timeout, 8 m spawner abandon threshold (Jackson dam), chapter reload node/unload checks in `FinishJoin`, and pending retry queue for not-yet-spawned enemies.
+- Added `BorrowLivingPerson` fallback, hero-look fallback when partner look is missing/refused, `npc-aim-at-point` pitch sync, host-to-guest companion/enemy position sync, shared carryable planks/ladders & doors (`objects`), throws, medkit healing gesture, and host difficulty sync.
+- Not in this version: animation sync, auto-update.
