@@ -195,6 +195,21 @@ uint64_t Call(NativeFn fn, std::initializer_list<uint64_t> args) {
 	return ret[0];
 }
 
+bool PlayerAnim(AnimNow& out) {
+	const uintptr_t p = Player();
+	const uintptr_t ac = p ? ReadPtr(p + 0x238) : 0, layers = ac ? ReadPtr(ac + 0x28) : 0;
+	if (!layers) return false;
+	uintptr_t base = 0;
+	for (int i = 0; i < 16 && !base; ++i) {
+		uint64_t name = 0;
+		if (!Read(layers + i * 0x20, name) || !name) break;
+		if (name == Sid("base")) base = ReadPtr(layers + i * 0x20 + 8);
+	}
+	const uintptr_t inst = base ? ReadPtr(base + 0x120) : 0;
+	return inst && Read(inst + 0x68, out.state) && Read(inst + 0x108, out.anim) && Read(inst + 0x19C, out.phase) &&
+		out.anim && std::isfinite(out.phase);
+}
+
 bool PlayerLocator(Locator& l) {
 	const uintptr_t p = Player();
 	return p && Read(p + kLocatorOffset, l) && std::isfinite(l.pos[0]) && std::isfinite(l.pos[1]) && std::isfinite(l.pos[2]);

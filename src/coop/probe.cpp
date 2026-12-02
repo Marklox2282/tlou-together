@@ -31,7 +31,23 @@ constexpr int kCount = static_cast<int>(sizeof(kVariants) / sizeof(kVariants[0])
 
 std::atomic<bool> g_request{ false };
 int g_next = 0;
-uint64_t g_obj = 0, g_ref = 0, g_lastMove = 0;
+uint64_t g_obj = 0, g_ref = 0, g_lastMove = 0, g_lastAnim = 0, g_lastAnimLog = 0;
+constexpr uint64_t kBoxedSymbol = 7;
+
+// Experiment: the figure plays the own player's current body animation (test copy, F10).
+void MirrorAnim(uint64_t now) {
+	AnimNow a;
+	if (!PlayerAnim(a)) return;
+	if (a.anim == g_lastAnim) return;
+	g_lastAnim = a.anim;
+	if (now - g_lastAnimLog > 300) {
+		g_lastAnimLog = now;
+		Log("probe: my anim %016llX state %016llX phase %.2f -> play-animation on the figure",
+			static_cast<unsigned long long>(a.anim), static_cast<unsigned long long>(a.state), a.phase);
+	}
+	if (const uint64_t boxed = Call(g_dc.newBoxedValue, { kBoxedSymbol, a.anim }))
+		Call(g_dc.sendEvent, { Sid("play-animation"), g_obj, boxed });
+}
 
 void Hide(uint64_t obj) {
 	Locator l{};
@@ -81,6 +97,7 @@ void Try(const coop::PartnerView& p, const coop::MeView& me) {
 			at.pos[0], at.pos[1], at.pos[2]);
 		if (id && located) {
 			g_obj = id;
+			g_lastAnim = 0;
 			// A SimpleNpc stands in T-pose until it is told to do something: idle starts its animations.
 			if (g_dc.simpleNpcIdle && v.type == kVariants[0].type) {
 				Call(g_dc.simpleNpcIdle, { id });
@@ -118,6 +135,7 @@ void Request() { g_request = true; }
 void Tick(const coop::PartnerView& p, const coop::MeView& me, uint64_t now) {
 	if (!me.inLevel) g_obj = g_ref = 0;  // gone with the level
 	if (g_request.exchange(false)) Try(p, me);
+	if (g_obj && p.test && !me.cutscene) MirrorAnim(now);
 	if (!g_obj || me.cutscene || now - g_lastMove < 100) return;
 	g_lastMove = now;
 	Locator cur{};

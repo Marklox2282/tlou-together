@@ -61,7 +61,12 @@ uint64_t Call(NativeFn fn, std::initializer_list<uint64_t> args);
 // ---- objects ---------------------------------------------------------------------------------
 struct Locator { float pos[4], rot[4]; };  // position xyz(w), quaternion xyzw
 
-bool PlayerLocator(Locator& l);   // no script context needed (memory read)
+bool PlayerLocator(Locator& l);
+// The player's body animation right now (memory read, any thread), found live in build 685BEBE1:
+// player +0x238 AnimControl, +0x28 layer table {sid name, layer*, ..} x16, layer "base" +0x120 current
+// state instance: +0x68 state sid (s_motion-match-locomotion...), +0x108 anim sid, +0x19C phase 0..1.
+struct AnimNow { uint64_t state = 0, anim = 0; float phase = 0.0f; };
+bool PlayerAnim(AnimNow& out);   // no script context needed (memory read)
 bool InLevel();                   // the player exists (not menu/loading)
 bool NpcLocator(uint64_t npc, Locator& out);  // script context
 uint64_t BoundFrame(const float pos[3], const float rot[4]);  // script context, frame memory
