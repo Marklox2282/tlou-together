@@ -54,7 +54,8 @@ public:
 			judged_ = true;
 			useless_ = err > errAtSnap_ - 1.0f ? useless_ + 1 : 0;
 			// A fresh copy the game keeps pulling back to its spawner (Boston: 50 m, Jackson: 12-16 m): try another spawner.
-			if (useless_ >= 3 && err > 8.0f && in.now - in.spawnedAt < 30000) {
+			// Pulled back far (75 m in the Boston QZ): after the first useless snap, so it doesn't fly to and fro.
+			if (((useless_ >= 3 && err > 8.0f) || (useless_ >= 1 && err > 30.0f)) && in.now - in.spawnedAt < 30000) {
 				cmd.kind = FollowCmd::Abandon;
 				return cmd;
 			}

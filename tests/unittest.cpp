@@ -168,6 +168,19 @@ static void TestFollow() {
 		}
 		CHECK(abandoned);
 	}
+	// Pulled back 75 m: given up after the first useless snap (it flew to and fro for 10 s before).
+	{
+		coop::Follow f;
+		in.spawnedAt = 60000;
+		in.cur = At(0, 0, 0);
+		in.target = in.before = At(75, 0, 0);
+		uint64_t at = 0;
+		for (uint64_t t = 60000; t < 70000 && !at; t += 100) {
+			in.now = t;
+			if (f.Step(in).kind == coop::FollowCmd::Abandon) at = t;
+		}
+		CHECK(at && at - 60000 <= 2500);
+	}
 }
 
 static void TestLooks() {
