@@ -6,7 +6,7 @@
 
 namespace version {
 
-constexpr uint32_t kMajor = 1, kMinor = 0, kPatch = 0;
+constexpr uint32_t kMajor = 1, kMinor = 1, kPatch = 0;
 constexpr uint32_t kCode = kMajor * 10000 + kMinor * 100 + kPatch;
 
 inline std::string Name(uint32_t code = kCode) {

@@ -10,6 +10,7 @@ struct Config {
 	bool sharedDeath = true;       // partner died -> reload own checkpoint too
 	bool enemiesSeePartner = true; // enemies attack the partner's copy
 	bool partnerOutline = true;    // outline the partner through walls when far
+	bool autoUpdate = true;        // download signed updates at game start
 	bool followChapter = true;     // guest loads the host's chapter when it differs
 };
 

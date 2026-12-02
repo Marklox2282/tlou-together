@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Auto-update: at game start the mod checks the latest GitHub release, verifies the ECDSA signature and installs the new winmm.dll; it starts without restarting the game (`auto_update=off` in tlou-coop.ini disables it).
+- The partner's copy no longer borrows living residents of the level (it could hide a story NPC under the map).
+- Fixed: the guest could restart a chapter load that was still in progress when the host entered a cutscene.
+- Network packets with non-finite coordinates (NPC positions, planks, throws) are ignored.
+
 ## 1.0.0-beta — 2026-12-02 (Early Development)
 
 Rewritten from scratch in a clean codebase, based on what worked in tlou-together 0.43. Early beta — expect bugs and ongoing work.
@@ -13,4 +20,4 @@ Rewritten from scratch in a clean codebase, based on what worked in tlou-togethe
 - Unit tests and a network simulation test.
 - Fixed pose sequence reset when a partner restarts before timeout, 8 m spawner abandon threshold (Jackson dam), chapter reload node/unload checks in `FinishJoin`, and pending retry queue for not-yet-spawned enemies.
 - Added `BorrowLivingPerson` fallback, hero-look fallback when partner look is missing/refused, `npc-aim-at-point` pitch sync, host-to-guest companion/enemy position sync, shared carryable planks/ladders & doors (`objects`), throws, medkit healing gesture, and host difficulty sync.
-- Not in this version: animation sync, auto-update.
+- Not in this version: animation sync.

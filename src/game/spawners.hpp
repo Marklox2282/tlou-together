@@ -31,10 +31,6 @@ std::string PlayerLook(const float around[3]);
 // A full art name starting with `prefix` (completes a cut look). Script context.
 std::string ArtWithPrefix(const std::string& prefix);
 
-// Nearest living ordinary non-hostile resident within `maxDist` m (fallback when spawners stay inactive).
-uint64_t BorrowLivingPerson(const float around[3], float maxDist, const std::string& hero, const std::vector<uint64_t>& exclude,
-	std::string& nameOut);
-
 // Carryable planks and ladders in the loaded levels (for syncing placements). Script context.
 std::vector<uint64_t> CarryableSids(std::vector<std::string>& names);
 

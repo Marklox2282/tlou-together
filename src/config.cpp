@@ -47,6 +47,7 @@ Config ParseConfig(const std::string& text) {
 		else if (key == "enemies_see_partner") c.enemiesSeePartner = On(value);
 		else if (key == "partner_outline") c.partnerOutline = On(value);
 		else if (key == "follow_chapter") c.followChapter = On(value);
+		else if (key == "auto_update") c.autoUpdate = On(value);
 	}
 	return c;
 }

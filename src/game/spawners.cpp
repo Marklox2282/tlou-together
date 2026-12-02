@@ -159,34 +159,6 @@ std::string PlayerLook(const float around[3]) {
 	return art;
 }
 
-uint64_t BorrowLivingPerson(const float around[3], float maxDist, const std::string& hero, const std::vector<uint64_t>& exclude,
-	std::string& nameOut) {
-	uint64_t best = 0;
-	bool bestSame = false;
-	float bestD = maxDist * maxDist;
-	ForEach([&](uintptr_t, const SpawnerHead& h) {
-		if (!h.type || !h.sid) return true;
-		if (std::find(exclude.begin(), exclude.end(), h.sid) != exclude.end()) return true;
-		const std::string art = ReadName(h.art);
-		if (!looks::IsPersonArt(art) || looks::IsHostileArt(art)) return true;
-		const std::string name = ReadName(h.name);
-		if (looks::IsCutsceneSpawner(name) || looks::IsPosedSpawner(name)) return true;
-		if (!(Call(g_dc.entityExists, { h.sid }) & 1)) return true;
-		Locator l{};
-		if (!NpcLocator(h.sid, l)) return true;
-		const float dx = l.pos[0] - around[0], dy = l.pos[1] - around[1], dz = l.pos[2] - around[2];
-		const bool same = hero.empty() || looks::SameSex(art, hero);
-		if (const float d = dx * dx + dy * dy + dz * dz; (same && !bestSame) || (same == bestSame && d < bestD)) {
-			bestD = d;
-			bestSame = same;
-			best = h.sid;
-			nameOut = name + " (" + art + ")";
-		}
-		return true;
-	});
-	return best;
-}
-
 std::vector<uint64_t> CarryableSids(std::vector<std::string>& names) {
 	std::vector<uint64_t> out;
 	names.clear();

@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstring>
 
 #include "config.hpp"
@@ -151,6 +152,12 @@ void Keys(uint64_t now) {
 	}
 }
 
+bool Finite(const float* v, int n) {
+	for (int i = 0; i < n; ++i)
+		if (!std::isfinite(v[i])) return false;
+	return true;
+}
+
 uint16_t MeFlags(const coop::MeView& me) {
 	return static_cast<uint16_t>((me.firing ? net::kFlagFiring : 0) | (me.crouch ? net::kFlagCrouch : 0) |
 		(me.aim ? net::kFlagAim : 0) | (me.flashlight ? net::kFlagFlashlight : 0) | (me.inLevel ? net::kFlagInGame : 0) |
@@ -173,7 +180,7 @@ void FollowHost(const Config& cfg, const coop::MeView& me, const coop::PartnerVi
 	if (me.inLevel) menuLoadSent = false;
 	const bool hostReady = fresh && p.inGame && !p.cutscene && p.chapter;
 	if (!me.inLevel) {
-		if (!hostReady && now - lastLoad > 20000) menuLoadSent = false;
+		if (!hostReady && now - lastLoad > 20000 && !story::Loading()) menuLoadSent = false;
 		if (hostReady && !menuLoadSent && now - lastLoad > 15000) {
 			menuLoadSent = true;
 			lastLoad = now;
@@ -303,7 +310,7 @@ void FrameTick(uint64_t now) {
 			coop::PushEnemyIn({ p.target, p.value, (p.flags & net::kFlagDead) != 0 });
 			break;
 		case net::kNpcPos:
-			if (!g_link.Host()) {
+			if (!g_link.Host() && Finite(p.pos, 3) && Finite(p.rot, 4)) {
 				coop::NpcPosEvent ev;
 				ev.npc = p.target;
 				memcpy(ev.loc.pos, p.pos, sizeof(ev.loc.pos));
@@ -312,6 +319,7 @@ void FrameTick(uint64_t now) {
 			}
 			break;
 		case net::kObject: {
+			if (!Finite(p.pos, 3) || !Finite(p.rot, 4)) break;
 			coop::ObjectEvent ev;
 			ev.object = p.target;
 			memcpy(ev.loc.pos, p.pos, sizeof(ev.loc.pos));
@@ -323,6 +331,7 @@ void FrameTick(uint64_t now) {
 			coop::PushDoorIn(p.target);
 			break;
 		case net::kThrow: {
+			if (!Finite(p.pos, 3) || !Finite(p.rot, 3)) break;
 			coop::ThrowEvent ev;
 			ev.item = p.target;
 			memcpy(ev.from, p.pos, sizeof(ev.from));

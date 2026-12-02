@@ -13,6 +13,7 @@ Zero character setup: both players always play as the current chapter's main her
 - **Doors, planks, and ladders**: opened doors and moved planks/ladders sync between players.
 - **Shared death** (configurable in `tlou-coop.ini`): when one player dies, both reload the checkpoint.
 - **Host chapter & difficulty sync**: the guest automatically loads into the host's chapter and plays on the host's difficulty.
+- **Auto-update**: signed releases are downloaded at game start; a file with a wrong signature is rejected.
 - **Version check**: the lobby warns if both players do not have the same mod version.
 
 ## Keys
@@ -30,7 +31,7 @@ Zero character setup: both players always play as the current chapter's main her
 1. Download `winmm.dll` from Releases (or build it yourself, see below).
 2. Place `winmm.dll` next to `tlou-i.exe`:
    `C:\Program Files (x86)\Steam\steamapps\common\The Last of Us Part I`
-3. Both players must have the **exact same** version. There is no auto-update — update manually.
+3. Both players must have the **exact same** version. The mod updates itself: at game start it checks the latest GitHub release, verifies the author's signature and installs it (it starts right away, no restart). Turn off with `auto_update=off` in `tlou-coop.ini`.
 4. Uninstall: delete `winmm.dll` from the game folder.
 
 On first run, `tlou-coop.ini` (settings with comments), `tlou-coop.log`, and `tlou-coop-crash.log` (on crashes) are created next to the game executable.

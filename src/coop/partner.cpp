@@ -28,7 +28,6 @@ struct Copy {
 	uintptr_t spawner = 0;
 	uint64_t spawnedAt = 0;
 	std::string look;             // the look it was made for
-	bool borrowed = false;        // living resident standing in (keeps its own look)
 	// what was last applied to it
 	int demeanor = -1;
 	uint64_t weapon = ~0ull;
@@ -111,7 +110,7 @@ void Forget(const char* why) {  // the game removed it itself (death, reload)
 	g_follow.Reset();
 }
 
-bool Spawn(const std::string& look, const std::string& ownLook, const Loc& at, bool connected, bool enemiesSee, uint64_t now) {
+bool Spawn(const std::string& look, const std::string& ownLook, const Loc& at, bool enemiesSee, uint64_t now) {
 	const std::string hero = looks::HeroName(look);
 	if (g_candidates.empty() && now - g_lastList >= 10000) {
 		g_lastList = now;
@@ -124,25 +123,6 @@ bool Spawn(const std::string& look, const std::string& ownLook, const Loc& at, b
 	}
 	uint64_t buddies[8];
 	const int nBuddies = DarrayNames("all-buddy-npcs", buddies, 8);
-	if (connected && g_candidates.empty() && (g_vanished >= 5 || g_failures >= 3)) {
-		std::vector<uint64_t> exclude(buddies, buddies + nBuddies);
-		exclude.insert(exclude.end(), g_putAway.begin(), g_putAway.end());
-		exclude.push_back(Sid("player"));
-		std::string name;
-		if (const uint64_t npc = spawners::BorrowLivingPerson(at.pos, 40.0f, hero, exclude, name)) {
-			AiOff(npc, enemiesSee);
-			g_copy = {};
-			g_copy.npc = npc;
-			g_copy.spawnedAt = now;
-			g_copy.look = look;
-			g_copy.borrowed = true;
-			g_current = npc;
-			g_follow.Reset();
-			Log("partner: borrowed resident %s (%016llX) to stand in for the partner",
-				name.c_str(), static_cast<unsigned long long>(npc));
-			return true;
-		}
-	}
 	std::vector<std::string> lookFallbacks;
 	auto addLook = [&](const std::string& l) {
 		if (!l.empty() && std::find(lookFallbacks.begin(), lookFallbacks.end(), l) == lookFallbacks.end()) lookFallbacks.push_back(l);
@@ -374,14 +354,14 @@ void Tick(const Config& cfg, const coop::PartnerView& p, const coop::MeView& me,
 		const std::string look = p.test || p.look.empty() ? me.look : p.look;
 		Loc at = target;
 		if (p.test) at.pos[0] += 1.5f;
-		if (!Spawn(look, me.look, at, p.connected, cfg.enemiesSeePartner, now)) {
+		if (!Spawn(look, me.look, at, cfg.enemiesSeePartner, now)) {
 			if (++g_failures == 7) Log("partner: no NPC here to make a copy from - retrying every 15 s");
 		} else {
 			g_failures = 0;
 		}
 		return;
 	}
-	if (p.connected && !g_copy.borrowed && !p.look.empty() && looks::HeroName(p.look) != looks::HeroName(g_copy.look)) {
+	if (p.connected && !p.look.empty() && looks::HeroName(p.look) != looks::HeroName(g_copy.look)) {
 		PutAway("partner hero changed");
 		return;
 	}

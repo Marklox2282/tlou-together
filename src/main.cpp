@@ -8,14 +8,17 @@
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
+#include <string>
 
 #include <safetyhook.hpp>
 
+#include "config.hpp"
 #include "coop/partner.hpp"
 #include "coop/session.hpp"
 #include "game/engine.hpp"
 #include "log.hpp"
 #include "ui/menu.hpp"
+#include "update/update.hpp"
 #include "version.hpp"
 
 namespace winmm_proxy {
@@ -108,25 +111,66 @@ bool Hook(safetyhook::MidHook& out, uintptr_t rva, Fn fn, const char* what) {
 	return static_cast<bool>(h);
 }
 
-DWORD WINAPI Boot(LPVOID) {
-	OpenLog(GameDirFile(L"tlou-coop.log"));
+// The mod itself: log, natives, hooks. Runs from the winmm.dll the game loaded, or from the fresh copy
+// an update hands over to (TlouCoopRun).
+void RunMod(bool handedOver, bool logOpen = false) {
+	if (!logOpen) OpenLog(GameDirFile(L"tlou-coop.log"));
 	engine::g_base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
 	const uint32_t stamp = engine::BuildTimestamp();
-	Log("tlou-coop %s, base=%p build=%08X", version::Name().c_str(), reinterpret_cast<void*>(engine::g_base), stamp);
+	Log("tlou-coop %s%s, base=%p build=%08X", version::Name().c_str(), handedOver ? " (just updated)" : "",
+		reinterpret_cast<void*>(engine::g_base), stamp);
 	if (stamp != engine::kBuildTimestamp) {
 		Log("unsupported game build (need Steam build 18995818), the mod is off");
-		return 0;
+		return;
 	}
 	if (!engine::InitNatives()) {
 		Log("natives: some are MISSING, the mod is off");
-		return 0;
+		return;
 	}
 	Log("natives: ok");
 	InstallCrashLog();
 	session::Init();
 	// The script hook first: the frame hook starts counting frames, the script work follows them.
-	if (!Hook(g_scriptHook, engine::kScriptInvokeRva, ScriptInvoke, "script")) return 0;
+	if (!Hook(g_scriptHook, engine::kScriptInvokeRva, ScriptInvoke, "script")) return;
 	Hook(g_frameHook, engine::kFrameTickRva, FrameTick, "frame");
+}
+
+// Looks for a signed newer winmm.dll (waits up to 15 s: the game loads meanwhile). If one was installed,
+// the fresh file is copied to tlou-coop-run.dll and started right away, so a restart is not needed.
+// Returns true if the new version took over.
+bool UpdateAndHandOver() {
+	const std::wstring dll = GameDirFile(L"winmm.dll"), run = GameDirFile(L"tlou-coop-run.dll");
+	if (dll.empty()) return false;
+	update::CleanupOld(dll);
+	DeleteFileW(run.c_str());  // from an earlier launch (fails quietly if still loaded)
+	static std::atomic<int> result{ -1 };
+	static std::wstring path;
+	path = dll;
+	HANDLE t = CreateThread(nullptr, 0, [](LPVOID) -> DWORD {
+		result = static_cast<int>(update::Run(version::kCode, path, update::kReleaseUrl, Log));
+		return 0;
+	}, nullptr, 0, nullptr);
+	if (!t) return false;
+	WaitForSingleObject(t, 15000);
+	CloseHandle(t);
+	if (result != static_cast<int>(update::Result::Installed)) return false;
+	using RunFn = void (*)();
+	HMODULE fresh = CopyFileW(dll.c_str(), run.c_str(), FALSE) ? LoadLibraryW(run.c_str()) : nullptr;
+	if (const auto start = fresh ? reinterpret_cast<RunFn>(GetProcAddress(fresh, "TlouCoopRun")) : nullptr) {
+		Log("update: running the new version right away");
+		CloseLog();
+		start();
+		return true;
+	}
+	Log("update: the new version starts with the next game launch");
+	return false;
+}
+
+DWORD WINAPI Boot(LPVOID) {
+	OpenLog(GameDirFile(L"tlou-coop.log"));
+	Log("tlou-coop %s starting", version::Name().c_str());
+	if (LoadConfig(GameDirFile(L"tlou-coop.ini")).autoUpdate && UpdateAndHandOver()) return 0;
+	RunMod(false, true);
 	return 0;
 }
 
@@ -138,6 +182,8 @@ bool IsGameProcess() {
 }
 
 }  // namespace
+
+extern "C" __declspec(dllexport) void TlouCoopRun() { RunMod(true); }
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
 	if (reason == DLL_PROCESS_ATTACH) {
