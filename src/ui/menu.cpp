@@ -33,6 +33,9 @@ constexpr uintptr_t kPressRva = 0x1C8544A, kPressDoneRva = 0x1C85F13;
 constexpr uintptr_t kAnswerRva = 0x1C86022;
 // Page stack by name ("main"/"ingame"), show a box (stack, page, text, id, 0, 2), set its title.
 constexpr uintptr_t kPageStackRva = 0x236EA68, kMessageBoxRva = 0x127B700, kBoxTitleRva = 0x253ECC0;
+// The same setter for the element next to the title (box+0x9D0 instead of +0x9E0): the window's text.
+// Called with a key the window has not shown yet, the game reads the text again (open window updates).
+constexpr uintptr_t kBoxTextRva = 0x253EC84;
 // Main menu data sources (the description under the list): (registry, class, item, text, desc, 0).
 constexpr uintptr_t kDataSourcesRva = 0x8089550, kAddDataSourceRva = 0x25D6390;
 constexpr size_t kMainMenuVcall = 0x458;  // menu->vcall: true in the main menu, false in the pause menu
@@ -106,6 +109,8 @@ std::atomic<bool> g_boxOpen{ false }, g_boxInLobby{ false }, g_boxHost{ false },
 std::atomic<bool> g_mainMenu{ true }, g_reopen{ false };
 std::atomic<ULONGLONG> g_labelsUntil{ 0 }, g_reopenAfter{ 0 };
 int g_textTurn = 0;
+uintptr_t g_box = 0, g_boxVtbl = 0;  // the open lobby window (main thread)
+std::string g_shownText;
 
 // Texts are given to the game as pointers: fixed buffers, rewritten whole.
 char g_title[256], g_body[4096], g_desc[1024], g_note[512];
@@ -234,6 +239,9 @@ bool OpenLobby(bool mainMenu) {
 		(g_textTurn ^= 1) ? kLobbyText2 : kLobbyText, kLobbyBox, 0, 2) : 0;
 	if (box) {
 		reinterpret_cast<void (*)(uintptr_t, uint64_t)>(base + kBoxTitleRva)(box, kLibraryText);  // without it the box did not show
+		g_box = box;
+		g_boxVtbl = *reinterpret_cast<const uintptr_t*>(box);
+		g_shownText = BodyText();
 		g_boxOpen = true;
 		g_reopen = false;
 	}
@@ -260,7 +268,9 @@ void OnPress(safetyhook::Context& ctx) {
 void OnAnswer(safetyhook::Context& ctx) {
 	if (ctx.rdi != kLobbyBox) return;
 	g_boxOpen = false;
+	g_box = 0;
 	const uint64_t button = *reinterpret_cast<const uint64_t*>(ctx.rsp + 0x30);
+	if (button != kMessageBoxOk && button != kMessageBoxCancel) Log("menu: lobby window closed (%016llX)", static_cast<unsigned long long>(button));
 	Action a = Action::None;
 	if (button == kMessageBoxOk) {
 		if (!g_boxInLobby) a = Action::CreateLobby;
@@ -319,6 +329,21 @@ void ScriptTick() {
 			Store(g_note, sizeof(g_note), text);
 			engine::HudMessage(kNoteText, 4.0f);
 			Log("note: %s", text.c_str());
+		}
+	}
+	// The open window: new text when the lobby changed (a friend joined, connected, the code came).
+	static ULONGLONG lastCheck = 0;
+	if (g_installed && g_boxOpen && g_box && now - lastCheck >= 250) {
+		lastCheck = now;
+		const std::string text = BodyText();
+		uintptr_t vtbl = 0;
+		if (!engine::Read(g_box, vtbl) || vtbl != g_boxVtbl) {
+			g_box = 0;  // gone (closed without an answer): never touched again
+		} else if (text != g_shownText) {
+			g_shownText = text;
+			reinterpret_cast<void (*)(uintptr_t, uint64_t)>(engine::g_base + kBoxTextRva)(g_box,
+				(g_textTurn ^= 1) ? kLobbyText2 : kLobbyText);
+			Log("menu: lobby window text updated");
 		}
 	}
 	if (!g_installed || !g_reopen.load(std::memory_order_relaxed) || g_boxOpen.load(std::memory_order_relaxed)) return;
