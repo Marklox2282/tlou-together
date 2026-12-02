@@ -1,4 +1,4 @@
-"""Выпуск новой версии мода: python tools/release.py
+"""Release: python tools/release.py (see below; pushes to the public repo "pub").
 
 1. Поднять версию в src/version.hpp (kMajor.kMinor.kPatch, например 0.41.0) и добавить раздел
    "## 0.41.0" в CHANGELOG.md - его текст станет описанием релиза на GitHub.
@@ -67,7 +67,7 @@ def main():
         dll.write_bytes((ROOT / "build/winmm.dll").read_bytes())
         run(str(ROOT / "build/signer.exe"), "sign", str(KEY), str(dll), str(version), str(tmp / "winmm.dll.sig"))
         (tmp / "version.txt").write_text(f"{version}\n")
-        run("git", "push", "origin", "HEAD", cwd=ROOT)
+        run("git", "push", "pub", "HEAD", cwd=ROOT)
         run("gh", "release", "create", tag, "--repo", REPO, "--title", f"tlou-coop {tag}",
             "--notes", notes,
             str(dll), str(tmp / "winmm.dll.sig"), str(tmp / "version.txt"))
