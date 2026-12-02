@@ -10,6 +10,7 @@
 #include "coop/enemies.hpp"
 #include "coop/objects.hpp"
 #include "coop/partner.hpp"
+#include "coop/mirror.hpp"
 #include "coop/probe.hpp"
 #include "coop/session.hpp"
 #include "coop/state.hpp"
@@ -222,6 +223,7 @@ void FollowHost(const Config& cfg, const coop::MeView& me, const coop::PartnerVi
 void Init() {
 	coop::SetConfig(LoadConfig(GameDirFile(L"tlou-coop.ini")));
 	objects::Init();
+	mirror::Init();
 	menu::Install(ReadLobby, [](menu::Action a) { g_menuAction = static_cast<int>(a); });
 }
 

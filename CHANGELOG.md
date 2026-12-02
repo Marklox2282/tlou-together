@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- F9 solo test: the figure made without an NPC stands next to the player and plays the player's own
+  animation (the game's animation command list is copied onto it). Method from Twelve Weeks /
+  TLOU2-Coop (GPL-3.0). Over the network: not yet.
+
 ## 1.1.0
 
 - Auto-update: at game start the mod checks the latest GitHub release, verifies the ECDSA signature and installs the new winmm.dll; it starts without restarting the game (`auto_update=off` in tlou-coop.ini disables it).

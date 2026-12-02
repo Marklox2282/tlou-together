@@ -67,6 +67,8 @@ bool PlayerLocator(Locator& l);
 // state instance: +0x68 state sid (s_motion-match-locomotion...), +0x108 anim sid, +0x19C phase 0..1.
 struct AnimNow { uint64_t state = 0, anim = 0; float phase = 0.0f; };
 bool PlayerAnim(AnimNow& out);   // no script context needed (memory read)
+uintptr_t PlayerObject();       // the player's game object (0 = none), memory read
+uintptr_t PlayerHandleEntry();  // its entry in the game's object table (other objects sit around it)
 bool InLevel();                   // the player exists (not menu/loading)
 bool NpcLocator(uint64_t npc, Locator& out);  // script context
 uint64_t BoundFrame(const float pos[3], const float rot[4]);  // script context, frame memory

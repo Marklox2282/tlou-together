@@ -31,7 +31,7 @@ add_library(tlou-coop SHARED
     src/main.cpp
     src/proxy/winmm_proxy.cpp src/proxy/winmm_exports.def
     src/game/engine.cpp src/game/spawners.cpp
-    src/coop/state.cpp src/coop/partner.cpp src/coop/enemies.cpp src/coop/objects.cpp src/coop/probe.cpp src/coop/story.cpp src/coop/session.cpp
+    src/coop/state.cpp src/coop/partner.cpp src/coop/enemies.cpp src/coop/objects.cpp src/coop/probe.cpp src/coop/mirror.cpp src/coop/story.cpp src/coop/session.cpp
     src/ui/menu.cpp src/ui/clipboard.cpp src/update/update.cpp)
 target_compile_options(tlou-coop PRIVATE /W4 /utf-8)
 target_link_libraries(tlou-coop PRIVATE core winmm-thunks safetyhook winhttp)

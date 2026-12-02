@@ -1,0 +1,261 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include <atomic>
+#include <cstring>
+#include <vector>
+
+#include <safetyhook.hpp>
+
+#include "coop/mirror.hpp"
+#include "game/engine.hpp"
+#include "log.hpp"
+
+using namespace engine;
+
+namespace mirror {
+
+namespace {
+
+// AnimControl::CreateAnimCmds(ac, ctx, list), build 685BEBE1. It writes {0x20003, slots} at
+// buf[cursor], points list+0x10 at the slot count and clears list+0x18 (checked in its prologue).
+constexpr uintptr_t kCreateAnimCmdsRva = 0x1EF4864;
+constexpr uintptr_t kListCursor = 0x0C, kListHeader = 0x10, kListMaxSlot = 0x18;
+constexpr uintptr_t kObjName = 0xB8, kObjAnimControl = 0x238, kObjFgAnim = 0x240;
+constexpr uintptr_t kFgSkeleton = 0x1B0, kSkelHierarchy = 0x50, kHierId = 0x04;
+constexpr uintptr_t kAcFgAnim = 0x18;  // AnimControl -> FgAnimData (the same pointer as object+0x240, seen live)
+constexpr uint32_t kMaxDwords = 768;   // the player's list is ~350 dwords
+constexpr uint64_t kFreshMs = 250;     // an older list is not replayed: the figure keeps its own pose
+
+// Command word = (size in dwords << 16) | opcode. The list is a graph of pose slots: every command
+// is kept or replaced IN PLACE by one writing the same slot; producers are never deleted (TLOU2-Coop's
+// rule - a consumer reading a slot nobody wrote is memory corruption).
+enum : uint32_t {
+	kHeader = 0x03, kTerm = 0x04, kClip = 0x07, kBlend = 0x08, kFeather = 0x09, kFlip = 0x0A, kMirror = 0x0B,
+	kJointPose = 0x0C, kEmpty = 0x0D, kCopySlot = 0x0F, kPlugin = 0x19, kRetarget = 0x1A,
+	kMarkLayer = 0x1B, kMarkSub = 0x1C, kMarkState = 0x1D, kRaw20 = 0x20, kRaw21 = 0x21, kRaw22 = 0x22,
+};
+constexpr uint32_t Cmd(uint32_t op, uint32_t size) { return (size << 16) | op; }
+
+safetyhook::InlineHook g_hook;
+std::atomic<uintptr_t> g_playerAc{ 0 }, g_figureAc{ 0 }, g_playerSkel{ 0 };
+
+SRWLOCK g_lock = SRWLOCK_INIT;
+uint32_t g_bufA[kMaxDwords], g_bufB[kMaxDwords];
+uint32_t* g_list = g_bufA;  // the last good list (under g_lock)
+uint32_t* g_work = g_bufB;
+uint32_t g_len = 0;
+uint64_t g_stamp = 0;
+
+std::atomic<long> g_captured{ 0 }, g_refused{ 0 }, g_replayed{ 0 }, g_stale{ 0 }, g_otherRig{ 0 }, g_figureCalls{ 0 };
+std::atomic<uint32_t> g_refusedOp{ 0 };
+
+// The player's list -> a copy that is safe to run on another character of the same rig, or false.
+bool Clean(const uint32_t* t, uint32_t n, uint32_t* out, uint32_t& outLen) {
+	uint32_t o = 0;
+	bool header = false, term = false;
+	for (uint32_t i = 0; i < n && !term;) {
+		const uint32_t op = t[i] & 0xFFFF, sz = t[i] >> 16;
+		if (!sz || i + sz > n || o + sz + 2 > kMaxDwords) return false;
+		switch (op) {
+		case kHeader:
+			if (header || o) return false;
+			header = true;
+			memcpy(out + o, t + i, sz * 4);
+			o += sz;
+			break;
+		case kTerm:
+			term = true;
+			[[fallthrough]];
+		case kClip: case kBlend: case kFlip: case kMirror: case kEmpty: case kCopySlot:
+			if (!header) return false;
+			memcpy(out + o, t + i, sz * 4);
+			o += sz;
+			break;
+		case kFeather:  // its mask pointers belong to the player's frame: a plain blend of the same slots
+			if (sz < 6) return false;
+			memcpy(out + o, t + i, 6 * 4);
+			out[o] = Cmd(kBlend, 6);
+			out[o + 4] = 1;
+			o += 6;
+			break;
+		case kJointPose: case kRaw20: case kRaw21: case kRaw22:  // raw pointers: bind pose into the same slot
+			out[o] = Cmd(kEmpty, 2);
+			out[o + 1] = t[i + 1];
+			o += 2;
+			break;
+		case kPlugin: case kMarkLayer: case kMarkSub: case kMarkState:  // IK edits / markers: left out
+			break;
+		default:  // kRetarget and anything unknown: not this frame
+			g_refusedOp = op;
+			return false;
+		}
+		i += sz;
+	}
+	if (!header || !term) return false;
+	outLen = o;
+	return true;
+}
+
+void Capture(uintptr_t list, uint32_t cursorIn) {
+	const uint32_t* buf = *reinterpret_cast<uint32_t* const*>(list);
+	const uint32_t cursorOut = *reinterpret_cast<const uint32_t*>(list + kListCursor);
+	if (!buf || cursorOut <= cursorIn || cursorOut - cursorIn > kMaxDwords) return;
+	AcquireSRWLockExclusive(&g_lock);
+	uint32_t len = 0;
+	if (Clean(buf + cursorIn, cursorOut - cursorIn, g_work, len)) {
+		std::swap(g_list, g_work);
+		g_len = len;
+		g_stamp = GetTickCount64();
+		++g_captured;
+	} else {
+		++g_refused;
+	}
+	ReleaseSRWLockExclusive(&g_lock);
+}
+
+// Writes the player's list as the figure's. Returns what CreateAnimCmds returns (the slot count's
+// address; the caller reads it) or 0 to let the game build the figure's own list.
+uintptr_t Replay(uintptr_t list) {
+	uint32_t* buf = *reinterpret_cast<uint32_t**>(list);
+	const uint32_t cursorIn = *reinterpret_cast<const uint32_t*>(list + kListCursor);
+	if (!buf) return 0;
+	uintptr_t r = 0;
+	AcquireSRWLockShared(&g_lock);
+	if (g_len && GetTickCount64() - g_stamp <= kFreshMs) {
+		memcpy(buf + cursorIn, g_list, g_len * 4);
+		*reinterpret_cast<uint32_t*>(list + kListCursor) = cursorIn + g_len;
+		*reinterpret_cast<uintptr_t*>(list + kListHeader) = 0;
+		*reinterpret_cast<uint32_t*>(list + kListMaxSlot) = 0;
+		r = reinterpret_cast<uintptr_t>(buf + cursorIn + 1);
+	}
+	ReleaseSRWLockShared(&g_lock);
+	++(r ? g_replayed : g_stale);
+	return r;
+}
+
+// The skeleton of the character an AnimControl belongs to. In Part I CreateAnimCmds never reads its
+// second argument (Part II passes the skeleton there), so the skeleton is read through the AnimControl.
+uintptr_t SkeletonOf(uintptr_t ac) {
+	const uintptr_t fg = *reinterpret_cast<const uintptr_t*>(ac + kAcFgAnim);
+	return fg ? *reinterpret_cast<const uintptr_t*>(fg + kFgSkeleton) : 0;
+}
+
+// Animation threads. Nothing here calls the engine; memory is the engine's own buffers.
+uintptr_t __fastcall Hook_CreateAnimCmds(uintptr_t ac, uintptr_t ctx, uintptr_t list) {
+	if (ac && list) {
+		if (ac == g_figureAc.load(std::memory_order_acquire)) {
+			++g_figureCalls;
+			// The figure's object may have been moved in memory since the script thread looked: only a
+			// character with the player's skeleton gets the player's list.
+			const uintptr_t skel = SkeletonOf(ac);
+			if (skel && skel == g_playerSkel.load(std::memory_order_relaxed)) {
+				if (const uintptr_t r = Replay(list)) return r;
+			} else {
+				++g_otherRig;
+			}
+		} else if (ac == g_playerAc.load(std::memory_order_acquire)) {
+			g_playerSkel.store(SkeletonOf(ac), std::memory_order_relaxed);
+			const uint32_t cursorIn = *reinterpret_cast<const uint32_t*>(list + kListCursor);
+			const uintptr_t r = g_hook.call<uintptr_t>(ac, ctx, list);
+			Capture(list, cursorIn);
+			return r;
+		}
+	}
+	return g_hook.call<uintptr_t>(ac, ctx, list);
+}
+
+uint32_t HierarchyId(uintptr_t obj) {
+	const uintptr_t fg = ReadPtr(obj + kObjFgAnim), skel = fg ? ReadPtr(fg + kFgSkeleton) : 0;
+	const uintptr_t hier = skel ? ReadPtr(skel + kSkelHierarchy) : 0;
+	uint32_t id = 0;
+	return hier && Read(hier + kHierId, id) ? id : 0;
+}
+
+uint64_t ReadQ(uintptr_t a) {
+	uint64_t v = 0;
+	return Read(a, v) ? v : 0;
+}
+
+// Objects made by spawn-object are not found by name lookup, but sit in the same table of
+// {?, object} entries as the player. The game also moves objects in memory now and then, while the
+// table entry stays: the entry is re-read first, the table window scanned at most 5 times a second.
+uint64_t g_sid = 0, g_lastScan = 0;
+uintptr_t g_obj = 0, g_slot = 0;
+bool g_loggedRig = false;
+
+uintptr_t FindFigure(uint64_t sid, uint64_t now) {
+	if (sid != g_sid) {
+		g_sid = sid;
+		g_obj = g_slot = 0;
+		g_lastScan = 0;
+		g_loggedRig = false;
+	}
+	if (g_obj && ReadQ(g_obj + kObjName) == sid && ReadQ(g_obj + kObjAnimControl)) return g_obj;
+	if (g_slot) {
+		const uintptr_t moved = ReadQ(g_slot);
+		if (moved && ReadQ(moved + kObjName) == sid && ReadQ(moved + kObjAnimControl)) return g_obj = moved;
+	}
+	if (now - g_lastScan < 200) return 0;
+	g_lastScan = now;
+	constexpr uintptr_t kWindow = 0x80000;
+	const uintptr_t entry = PlayerHandleEntry(), player = PlayerObject();
+	if (!entry || !player) return 0;
+	static std::vector<uint64_t> table(kWindow * 2 / 8);
+	if (!SafeCopy(table.data(), entry - kWindow, kWindow * 2)) return 0;
+	for (size_t k = 1; k < table.size(); k += 2) {
+		const uintptr_t obj = table[k];
+		if (obj < 0x10000 || (obj >> 36) != (player >> 36) || (obj & 0xF)) continue;
+		if (ReadQ(obj + kObjName) == sid && ReadQ(obj + kObjAnimControl)) {
+			g_slot = entry - kWindow + k * 8;
+			return g_obj = obj;
+		}
+	}
+	return 0;
+}
+
+uint64_t g_lastStats = 0;
+
+}  // namespace
+
+bool Init() {
+	if (!g_base || BuildTimestamp() != kBuildTimestamp) return false;
+	auto res = safetyhook::InlineHook::create(reinterpret_cast<void*>(g_base + kCreateAnimCmdsRva),
+		reinterpret_cast<void*>(&Hook_CreateAnimCmds));
+	if (!res) {
+		Log("mirror: CreateAnimCmds hook FAILED");
+		return false;
+	}
+	g_hook = std::move(*res);
+	Log("mirror: CreateAnimCmds hook ok");
+	return true;
+}
+
+void SetFigure(uint64_t sid, uint64_t now) {
+	const uintptr_t player = sid ? PlayerObject() : 0;
+	const uintptr_t obj = player ? FindFigure(sid, now) : 0;
+	uintptr_t ac = 0;
+	if (obj) {
+		const uint32_t mine = HierarchyId(player), its = HierarchyId(obj);
+		if (mine && mine == its) {
+			ac = ReadPtr(obj + kObjAnimControl);
+		} else if (!g_loggedRig) {
+			g_loggedRig = true;
+			Log("mirror: the figure has another skeleton (%08X, mine %08X) - not animated", its, mine);
+		}
+	}
+	g_playerAc.store(player ? ReadPtr(player + kObjAnimControl) : 0, std::memory_order_release);
+	g_figureAc.store(ac, std::memory_order_release);
+	if (!sid) g_sid = 0;
+}
+
+void LogStats(uint64_t now) {
+	if (!g_figureAc.load() || now - g_lastStats < 5000) return;
+	g_lastStats = now;
+	Log("mirror: 5 s: %ld lists taken, %ld refused (op %02X), figure: %ld calls, %ld mirrored, %ld without a fresh list, %ld other skeleton",
+		g_captured.exchange(0), g_refused.exchange(0), g_refusedOp.load(), g_figureCalls.exchange(0),
+		g_replayed.exchange(0), g_stale.exchange(0), g_otherRig.exchange(0));
+}
+
+}  // namespace mirror

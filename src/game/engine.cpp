@@ -103,6 +103,9 @@ uintptr_t Player() {
 
 }  // namespace
 
+uintptr_t PlayerObject() { return Player(); }
+uintptr_t PlayerHandleEntry() { return ReadPtr(g_base + kPlayerHandleRva); }
+
 bool SafeCopy(void* dst, uintptr_t src, size_t n) {
 	if (src < 0x10000 || src + n < src || src + n > 0x7FFFFFFFFFFFull || !Readable(src, src + n)) return false;
 	memcpy(dst, reinterpret_cast<const void*>(src), n);

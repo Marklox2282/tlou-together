@@ -3,6 +3,7 @@
 #include <atomic>
 #include <string>
 
+#include "coop/mirror.hpp"
 #include "game/engine.hpp"
 #include "game/looks.hpp"
 #include "game/spawners.hpp"
@@ -103,7 +104,7 @@ void Try(const coop::PartnerView& p, const coop::MeView& me) {
 				Log("probe: simple-npc-idle sent");
 			}
 			g_next = n;
-			menu::Notify("F9: figure made (it does not animate yet)", "F9: фигура создана (анимаций пока нет)");
+			menu::Notify("F9: the figure stands next to you and copies your movements", "F9: фигура стоит рядом и повторяет ваши движения");
 			return;
 		}
 	}
@@ -118,7 +119,18 @@ void Tick(const coop::PartnerView& p, const coop::MeView& me, uint64_t now) {
 	if (!me.inLevel) g_obj = g_ref = 0;  // gone with the level
 	if (g_request.exchange(false)) Try(p, me);
 	if (g_obj && p.test && !me.cutscene) LogAnim(now);
-	if (!g_obj || me.cutscene || now - g_lastMove < 100) return;
+	mirror::SetFigure(g_obj && !me.cutscene ? g_obj : 0, now);
+	mirror::LogStats(now);
+	if (!g_obj || me.cutscene) return;
+	// Solo test: the figure stands 1.5 m beside the player every frame and plays the player's own animation.
+	if (!p.connected) {
+		const float* q = me.loc.rot;  // the player's local x axis
+		const float ax[3] = { 1 - 2 * (q[1] * q[1] + q[2] * q[2]), 2 * (q[0] * q[1] + q[2] * q[3]), 2 * (q[0] * q[2] - q[1] * q[3]) };
+		const float at[3] = { me.loc.pos[0] + 1.5f * ax[0], me.loc.pos[1] + 1.5f * ax[1], me.loc.pos[2] + 1.5f * ax[2] };
+		PlaceNpc(g_obj, at, me.loc.rot);
+		return;
+	}
+	if (now - g_lastMove < 100) return;
 	g_lastMove = now;
 	Locator cur{};
 	if (!NpcLocator(g_obj, cur)) {

@@ -49,7 +49,10 @@ object+8. Call: `fn(ret*, argc, argv*, 0)`, 8-byte slots, floats in the low 32 b
 - `entity-exists?` is wrong in some places (Jackson): a copy is alive if its locator is readable.
 - Don't move anyone during cutscenes; a cutscene position is not a place on the map.
 - Player natives crash in the main menu: call them only when the player exists.
-- The animation hook (`CreateAnimCmds`) crashed and is not ported.
+- The animation hook (`CreateAnimCmds`, `0x1EF4864`) crashed in the old mod, which rebuilt the list. Now
+  (`coop/mirror.cpp`) it follows Twelve Weeks' rule: every command is kept or replaced in place by one
+  writing the same pose slot, never deleted. In Part I its second argument is unused: the skeleton is read
+  through AnimControl+0x18 -> FgAnimData+0x1B0. The F9 figure has the player's very skeleton.
 - Memory reads use `VirtualQuery` with a 1 s region cache (without it ~45 ms per 2 s). No `__try`: it broke the
   engine's fiber threads.
 - Release builds only.
