@@ -71,6 +71,9 @@ inline int SpawnerScore(const std::string& name, const std::string& art, const s
 	const bool simple = Starts(name, "snpc-") || Has(name, "-snpc-");  // simplified crowd NPC
 	if (!npc && !simple && !Starts(art, "survivor-") && !Starts(art, "smuggler-") && !Starts(art, "military-"))
 		return 0;  // "-f-" in "window-blinds-a-single-f-wind" is not a woman
+	// Ambient civilians (npc-civ-sweeper in the Boston QZ) are driven by the level's own scripts: the copy
+	// walked on its own and was pulled back 77 m. Only if nothing else is there.
+	if (Has(name, "-civ-") || Starts(name, "civ-")) return 1;
 	return (SameSex(art, hero) ? 8 : 4) + (npc ? 3 : simple ? 0 : 1);
 }
 

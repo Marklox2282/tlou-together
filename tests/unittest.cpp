@@ -189,6 +189,8 @@ static void TestLooks() {
 	CHECK(looks::SameSex("survivor-f-01", "ellie") && !looks::SameSex("survivor-m-01", "ellie"));
 	CHECK(looks::SpawnerScore("npc-hunter-3", "survivor-m-02", "joel") > looks::SpawnerScore("npc-hunter-3", "survivor-f-02", "joel"));
 	CHECK(looks::SpawnerScore("npc-joel", "t1x-joel-costume-01", "joel") == 0);  // story character: clones break saves
+	CHECK(looks::SpawnerScore("npc-civ-sweeper-1", "survivor-m-04", "joel") == 1);  // scripted ambient: last resort
+	CHECK(looks::SpawnerScore("npc-civ-sweeper-1", "survivor-m-04", "joel") < looks::SpawnerScore("npc-hunter-3", "survivor-f-02", "joel"));
 	CHECK(looks::SpawnerScore("npc-clicker-1", "infected-clicker-01", "joel") == 0);
 	CHECK(looks::SpawnerScore("igc-hunter-1", "survivor-m-02", "joel") == 0);     // cutscene
 	CHECK(looks::SpawnerScore("npc-sleeping-guard", "military-m-01", "joel") == 0);  // posed
