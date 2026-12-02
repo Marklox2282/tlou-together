@@ -19,6 +19,38 @@ bool Valid(const void* data, int len, bool* otherProtocol) {
 	return true;
 }
 
+bool ValidAnimMessage(const void* data, int len) {
+	AnimHeader h;
+	if (!data || len < static_cast<int>(sizeof(h))) return false;
+	memcpy(&h, data, sizeof(h));
+	return h.magic == kMagic && h.protocol == kProtocol && h.type == kAnim && h.count && h.count <= kMaxAnimDwords &&
+		len == static_cast<int>(sizeof(h) + h.count * 4u);
+}
+
+bool AnimWireValid(const uint32_t* w, uint32_t n) {
+	if (!w || n < 4 || n > kMaxAnimDwords) return false;
+	uint32_t slots = 0;
+	for (uint32_t i = 0; i < n;) {
+		const uint32_t op = w[i] & 0xFFFF, sz = w[i] >> 16;
+		if (!sz || i + sz > n) return false;
+		auto slot = [&](uint32_t k) { return k < sz && w[i + k] < slots; };
+		bool ok = false;
+		switch (op) {
+		case 0x03: ok = i == 0 && sz == 2 && w[i + 1] >= 1 && w[i + 1] <= kMaxPoseSlots; slots = ok ? w[i + 1] : 0; break;
+		case 0x04: ok = i && sz == 2 && i + sz == n; break;                                 // terminator, last
+		case 0x07: ok = i && sz == 7 && slot(4); break;                                      // clip by name
+		case 0x08: ok = i && sz == 6 && slot(1) && slot(2) && slot(3); break;               // blend
+		case 0x0A: case 0x0B: case 0x0D: ok = i && sz == 2 && slot(1); break;                // flip, mirror, bind pose
+		case 0x0F: ok = i && sz >= 3 && sz <= 8 && slot(1) && slot(2); break;               // copy slot
+		default: ok = false;
+		}
+		if (!ok) return false;
+		if (op == 0x04) return true;
+		i += sz;
+	}
+	return false;
+}
+
 void SetText(Packet& p, const std::string& s) {
 	memset(p.text, 0, sizeof(p.text));
 	memcpy(p.text, s.data(), s.size() < sizeof(p.text) ? s.size() : sizeof(p.text) - 1);

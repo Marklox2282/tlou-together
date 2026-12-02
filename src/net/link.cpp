@@ -79,7 +79,7 @@ void Link::Stop() {
 	state_ = State::Off;
 	peer_ = 0;
 	peerName_.clear();
-	lastPoseSeq_ = 0;
+	lastPoseSeq_ = lastAnimSeq_ = 0;
 	peerToken_ = 0;
 	otherVersion_ = 0;
 	otherAt_ = 0;
@@ -125,6 +125,48 @@ void Link::Send(Packet p, bool reliable) {
 	SendTo(peer_, p, reliable);
 }
 
+void Link::SendAnim(const uint32_t* list, uint32_t count, uint32_t senderMs) {
+	if (state_ != State::Connected || !list || !count || count > kMaxAnimDwords) return;
+	AnimHeader h;
+	h.count = static_cast<uint16_t>(count);
+	h.seq = ++animSeq_;
+	h.senderMs = senderMs;
+	std::vector<uint8_t> buf(sizeof(h) + count * 4);
+	memcpy(buf.data(), &h, sizeof(h));
+	memcpy(buf.data() + sizeof(h), list, count * 4);
+	if (steam_) {
+		steam::Send(peer_, buf.data(), static_cast<int>(buf.size()), false);
+	} else if (sock_ != ~uintptr_t(0)) {
+		sockaddr_in to{};
+		to.sin_family = AF_INET;
+		to.sin_addr.s_addr = peerAddr_;
+		to.sin_port = peerPort_;
+		sendto(static_cast<SOCKET>(sock_), reinterpret_cast<const char*>(buf.data()), static_cast<int>(buf.size()), 0,
+			reinterpret_cast<sockaddr*>(&to), sizeof(to));
+	}
+}
+
+void Link::OnAnim(const uint8_t* data, int len, uint64_t from) {
+	if (state_ != State::Connected || (steam_ && from != peer_)) return;
+	AnimHeader h;
+	memcpy(&h, data, sizeof(h));
+	// Unreliable: an older list arriving after a newer one is dropped (reset with the pose sequence).
+	if (lastAnimSeq_ && static_cast<int32_t>(h.seq - lastAnimSeq_) <= 0) return;
+	lastAnimSeq_ = h.seq;
+	anim_.assign(reinterpret_cast<const uint32_t*>(data + sizeof(h)), reinterpret_cast<const uint32_t*>(data + len));
+	animMs_ = h.senderMs;
+	haveAnim_ = true;
+	lastHeard_ = GetTickCount64();
+}
+
+bool Link::TakeAnim(std::vector<uint32_t>& out, uint32_t& senderMs) {
+	if (!haveAnim_) return false;
+	haveAnim_ = false;
+	out.swap(anim_);
+	senderMs = animMs_;
+	return true;
+}
+
 bool Link::ReceiveOne(Packet& p, uint64_t& from) {
 	for (;;) {
 		from = 0;
@@ -132,11 +174,15 @@ bool Link::ReceiveOne(Packet& p, uint64_t& from) {
 		if (steam_) {
 			std::vector<uint8_t> buf;
 			if (!steam::Receive(buf, from)) return false;
+			if (ValidAnimMessage(buf.data(), static_cast<int>(buf.size()))) {
+				OnAnim(buf.data(), static_cast<int>(buf.size()), from);
+				continue;
+			}
 			ok = Valid(buf.data(), static_cast<int>(buf.size()), &other);
 			if (ok) memcpy(&p, buf.data(), sizeof(p));
 		} else {
 			if (sock_ == ~uintptr_t(0)) return false;
-			char buf[512];
+			char buf[sizeof(AnimHeader) + kMaxAnimDwords * 4];
 			sockaddr_in src{};
 			int srcLen = sizeof(src);
 			const int n = recvfrom(static_cast<SOCKET>(sock_), buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&src), &srcLen);
@@ -145,6 +191,10 @@ bool Link::ReceiveOne(Packet& p, uint64_t& from) {
 				return false;
 			}
 			if (src.sin_addr.s_addr != peerAddr_ || src.sin_port != peerPort_) continue;
+			if (ValidAnimMessage(buf, n)) {
+				OnAnim(reinterpret_cast<const uint8_t*>(buf), n, 0);
+				continue;
+			}
 			ok = Valid(buf, n, &other);
 			if (ok) memcpy(&p, buf, sizeof(p));
 		}
@@ -184,7 +234,7 @@ void Link::OnHello(const Packet& p, uint64_t from, uint64_t nowMs) {
 			// Partner restarted before our 15 s timeout: reset pose sequence so seq=1.. is not dropped.
 			if (p.seq && p.seq != peerToken_) {
 				peerToken_ = p.seq;
-				lastPoseSeq_ = 0;
+				lastPoseSeq_ = lastAnimSeq_ = 0;
 				ping_ = -1;
 				pongs_ = 0;
 				Log("net: %s restarted, resetting pose sequence", peerName_.c_str());
@@ -197,7 +247,7 @@ void Link::OnHello(const Packet& p, uint64_t from, uint64_t nowMs) {
 	peerName_ = !name.empty() ? name : steam_ ? steam::NameOf(from) : "partner";
 	state_ = State::Connected;
 	lastHeard_ = nowMs;
-	lastPoseSeq_ = 0;
+	lastPoseSeq_ = lastAnimSeq_ = 0;
 	peerToken_ = p.seq;
 	ping_ = -1;
 	pongs_ = 0;

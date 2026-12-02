@@ -119,7 +119,7 @@ void Tick(const coop::PartnerView& p, const coop::MeView& me, uint64_t now) {
 	if (!me.inLevel) g_obj = g_ref = 0;  // gone with the level
 	if (g_request.exchange(false)) Try(p, me);
 	if (g_obj && p.test && !me.cutscene) LogAnim(now);
-	mirror::SetFigure(g_obj && !me.cutscene ? g_obj : 0, now);
+	mirror::SetFigure(g_obj && !me.cutscene ? g_obj : 0, p.connected && me.inLevel && !me.cutscene, now);
 	mirror::LogStats(now);
 	if (!g_obj || me.cutscene) return;
 	// Solo test: the figure stands 1.5 m beside the player every frame and plays the player's own animation.
@@ -130,7 +130,11 @@ void Tick(const coop::PartnerView& p, const coop::MeView& me, uint64_t now) {
 		PlaceNpc(g_obj, at, me.loc.rot);
 		return;
 	}
-	if (now - g_lastMove < 100) return;
+	if (now - g_lastMove < 500) {  // with the partner: where the partner is, every frame
+		coop::Loc to;
+		if (coop::PartnerAt(now, 100, to)) PlaceNpc(g_obj, to.pos, to.rot);
+		return;
+	}
 	g_lastMove = now;
 	Locator cur{};
 	if (!NpcLocator(g_obj, cur)) {

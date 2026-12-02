@@ -22,6 +22,7 @@ enum Type : uint8_t {
 	kDoor = 11,    // reliable: opened door (target = door sid)
 	kThrow = 12,   // reliable: threw projectile (target = item, pos = from, rot[0..2] = to)
 	kDifficulty = 13, // host -> guest: game difficulty (aux)
+	kAnim = 14,       // ~30/s, variable length (AnimHeader + list): the player's animation command list
 };
 
 enum Flag : uint16_t {
@@ -57,6 +58,29 @@ static_assert(sizeof(Packet) == 128);
 
 // Our packet of our protocol (true), anything else (false). otherProtocol: ours but another version.
 bool Valid(const void* data, int len, bool* otherProtocol = nullptr);
+
+// ---- animation ---------------------------------------------------------------------------------
+// The game's animation command list of one frame, with clips as names (see coop/mirror.cpp).
+// Command word = (size in dwords << 16) | opcode. On the wire a clip is 7 dwords:
+// {op|7<<16, skeleton id, name lo, name hi, pose slot, phase, engine d1}.
+#pragma pack(push, 1)
+struct AnimHeader {
+	uint32_t magic = kMagic;
+	uint8_t protocol = kProtocol;
+	uint8_t type = kAnim;
+	uint16_t count = 0;    // dwords after the header
+	uint32_t seq = 0;
+	uint32_t senderMs = 0;
+};
+#pragma pack(pop)
+static_assert(sizeof(AnimHeader) == 16);
+constexpr uint32_t kMaxAnimDwords = 768;
+constexpr uint32_t kMaxPoseSlots = 64;
+
+bool ValidAnimMessage(const void* data, int len);  // header + whole list of the size it says
+// A list that is safe to hand to the game: one header first with 1..64 pose slots, one terminator last,
+// only known commands of their sizes, every pose slot index below the header's count.
+bool AnimWireValid(const uint32_t* w, uint32_t n);
 
 void SetText(Packet& p, const std::string& s);
 std::string GetText(const Packet& p);

@@ -37,6 +37,9 @@ public:
 	// Fills magic, version, seq and the own chapter; unreliable by default.
 	void Send(Packet p, bool reliable = false);
 	void SetChapter(uint64_t node, uint64_t task) { node_ = node, task_ = task; }
+	// The own animation list (unreliable); the partner's newest one since the last call (false: none).
+	void SendAnim(const uint32_t* list, uint32_t count, uint32_t senderMs);
+	bool TakeAnim(std::vector<uint32_t>& out, uint32_t& senderMs);
 
 	State GetState() const { return state_; }
 	bool Connected() const { return state_ == State::Connected; }
@@ -57,6 +60,7 @@ public:
 private:
 	void SendTo(uint64_t steamId, const Packet& p, bool reliable);
 	bool ReceiveOne(Packet& p, uint64_t& from);
+	void OnAnim(const uint8_t* data, int len, uint64_t from);
 	void OnHello(const Packet& p, uint64_t from, uint64_t nowMs);
 	void Lost(const char* why);
 	void PollLobby(uint64_t nowMs);
@@ -78,6 +82,9 @@ private:
 	uint32_t otherVersion_ = 0;
 	uint64_t otherAt_ = 0;
 	bool otherProtocolLogged_ = false;
+	uint32_t animSeq_ = 0, lastAnimSeq_ = 0, animMs_ = 0;
+	std::vector<uint32_t> anim_;
+	bool haveAnim_ = false;
 	// lobby
 	uint64_t lobby_ = 0, lobbyCall_ = 0, owner_ = 0;
 	int lobbyCallKind_ = 0, lobbyFailure_ = 0;

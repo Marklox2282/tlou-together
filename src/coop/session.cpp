@@ -442,6 +442,23 @@ void FrameTick(uint64_t now) {
 	if (same && !wasSame && g_link.Host()) coop::Request(ResendDead);
 	wasSame = same;
 
+	// Animation: the own list to the partner (or straight back to the own figure in a solo test), the
+	// partner's onto the figure.
+	{
+		static std::vector<uint32_t> own, theirs;
+		static uint64_t lastAnim = 0;
+		if (mirror::TakeOwn(own)) {
+			if (!connected) {
+				mirror::SetRemote(own);
+			} else if (now - lastAnim >= kPoseEveryMs) {
+				lastAnim = now;
+				g_link.SendAnim(own.data(), static_cast<uint32_t>(own.size()), static_cast<uint32_t>(now));
+			}
+		}
+		uint32_t theirMs = 0;
+		if (connected && g_link.TakeAnim(theirs, theirMs)) mirror::SetRemote(theirs);
+	}
+
 	if (connected) {
 		static uint64_t lastPose = 0, lastState = 0;
 		static uint16_t lastFlags = 0;

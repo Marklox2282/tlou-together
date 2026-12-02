@@ -91,6 +91,20 @@ int main() {
 		CHECK(inB.size() >= 2 && inB[0].type == kEnemy && inB[0].target == 0xABCDEF && inB[0].value == 12.5f);
 		CHECK(inB.size() >= 2 && inB[1].type == kDoor && inB[1].target == 0x123456);
 
+		// An animation list (variable size) arrives whole; the newest one wins.
+		{
+			std::vector<uint32_t> list = { 0x20003, 2, 0x70007, 0xD7A10667, 0x11, 0x22, 0, 0, 5, 0x2000D, 1,
+				0x60008, 0, 1, 0, 1, 0, 0x20004, 0 };
+			list.resize(19);
+			a.SendAnim(list.data(), 19, 7);
+			list[3] = 0xBEEF;
+			a.SendAnim(list.data(), 19, 8);
+			std::vector<uint32_t> got;
+			uint32_t ms = 0;
+			CHECK(Pump(a, b, now, 2000, inA, inB, [&] { return b.TakeAnim(got, ms) && ms == 8; }));
+			CHECK(got.size() == 19 && got[3] == 0xBEEF && AnimWireValid(got.data(), 19));
+		}
+
 		// Ping gets measured.
 		Pump(a, b, now, 3500, inA, inB, [&] { return a.Ping() >= 0; });
 		CHECK(a.Ping() >= 0);

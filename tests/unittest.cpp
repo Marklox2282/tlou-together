@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "config.hpp"
 #include "coop/follow.hpp"
@@ -57,6 +58,31 @@ static void TestPacket() {
 	CHECK(!net::Valid("junk!", 5, &other) && !other);
 	net::SetText(p, std::string(100, 'x'));
 	CHECK(net::GetText(p).size() == sizeof(p.text) - 1);
+}
+
+static void TestAnimWire() {
+	// header(2 slots), clip -> slot 0, bind pose -> slot 1, blend 0+1 -> 0, terminator
+	std::vector<uint32_t> w = { 0x20003, 2, 0x70007, 7, 1, 2, 0, 0, 0, 0x2000D, 1, 0x60008, 0, 1, 0, 1, 0, 0x20004, 0 };
+	const uint32_t n = static_cast<uint32_t>(w.size());
+	CHECK(net::AnimWireValid(w.data(), n));
+	auto bad = [&](size_t at, uint32_t v) { auto c = w; c[at] = v; return !net::AnimWireValid(c.data(), n); };
+	CHECK(bad(1, 0));          // no pose slots
+	CHECK(bad(1, 65));         // too many
+	CHECK(bad(6, 2));          // clip writes slot 2 of 2
+	CHECK(bad(13, 9));         // blend reads slot 9
+	CHECK(bad(2, 0x60007));    // a 6-dword clip carries a pointer: never on the wire
+	CHECK(bad(9, 0x2000C));    // raw joint pose: unknown here
+	CHECK(bad(17, 0x20008));   // no terminator
+	CHECK(!net::AnimWireValid(w.data(), n - 2));
+	CHECK(!net::AnimWireValid(w.data() + 2, n - 2));  // no header first
+	std::vector<uint8_t> m(sizeof(net::AnimHeader) + n * 4);
+	net::AnimHeader h;
+	h.count = static_cast<uint16_t>(n);
+	memcpy(m.data(), &h, sizeof(h));
+	CHECK(net::ValidAnimMessage(m.data(), static_cast<int>(m.size())));
+	CHECK(!net::ValidAnimMessage(m.data(), static_cast<int>(m.size()) - 4));
+	net::Packet p;
+	CHECK(!net::ValidAnimMessage(&p, sizeof(p)));
 }
 
 static void TestConfig() {
@@ -204,6 +230,7 @@ static void TestLooks() {
 int main() {
 	TestLobbyCode();
 	TestPacket();
+	TestAnimWire();
 	TestConfig();
 	TestTrail();
 	TestFollow();

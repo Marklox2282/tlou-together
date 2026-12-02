@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (not released yet)
 
-- F9 solo test: the figure made without an NPC stands next to the player and plays the player's own
-  animation (the game's animation command list is copied onto it). Method from Twelve Weeks /
-  TLOU2-Coop (GPL-3.0). Over the network: not yet.
+- F9: a figure made without any NPC that plays exactly the partner's animation (the game's animation
+  command list, clips sent by name and looked up in the receiver's game). Alone, it stands next to the
+  player and plays the player's own animation. Method from Twelve Weeks / TLOU2-Coop (GPL-3.0).
+- New variable-size network message for the animation list (~1.4 KB, 30/s); every received list is
+  checked (header, terminator, command sizes, every pose slot index) before the game sees it.
 
 ## 1.1.0
 

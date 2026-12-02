@@ -11,6 +11,7 @@
 #include "coop/mirror.hpp"
 #include "game/engine.hpp"
 #include "log.hpp"
+#include "net/protocol.hpp"
 
 using namespace engine;
 
@@ -18,15 +19,18 @@ namespace mirror {
 
 namespace {
 
-// AnimControl::CreateAnimCmds(ac, ctx, list), build 685BEBE1. It writes {0x20003, slots} at
-// buf[cursor], points list+0x10 at the slot count and clears list+0x18 (checked in its prologue).
+// AnimControl::CreateAnimCmds(ac, ?, list), build 685BEBE1. It writes {0x20003, slots} at buf[cursor],
+// points list+0x10 at the slot count and clears list+0x18 (checked in its prologue).
 constexpr uintptr_t kCreateAnimCmdsRva = 0x1EF4864;
+// LookupAnimExact(out24, u32 skeleton id, u64 name id): out+0x10 = the clip (ArtItemAnim) or 0.
+constexpr uintptr_t kLookupAnimExactRva = 0x1F5F6F8;
 constexpr uintptr_t kListCursor = 0x0C, kListHeader = 0x10, kListMaxSlot = 0x18;
 constexpr uintptr_t kObjName = 0xB8, kObjAnimControl = 0x238, kObjFgAnim = 0x240;
 constexpr uintptr_t kFgSkeleton = 0x1B0, kSkelHierarchy = 0x50, kHierId = 0x04;
 constexpr uintptr_t kAcFgAnim = 0x18;  // AnimControl -> FgAnimData (the same pointer as object+0x240, seen live)
-constexpr uint32_t kMaxDwords = 768;   // the player's list is ~350 dwords
-constexpr uint64_t kFreshMs = 250;     // an older list is not replayed: the figure keeps its own pose
+constexpr uintptr_t kClipName = 0x18, kClipSkelId = 0x50, kClipData = 0x38;  // ArtItemAnim
+constexpr uint32_t kMaxDwords = net::kMaxAnimDwords;
+constexpr uint64_t kFreshMs = 500;  // an older list is not replayed: the figure keeps its own pose
 
 // Command word = (size in dwords << 16) | opcode. The list is a graph of pose slots: every command
 // is kept or replaced IN PLACE by one writing the same slot; producers are never deleted (TLOU2-Coop's
@@ -41,18 +45,26 @@ constexpr uint32_t Cmd(uint32_t op, uint32_t size) { return (size << 16) | op; }
 safetyhook::InlineHook g_hook;
 std::atomic<uintptr_t> g_playerAc{ 0 }, g_figureAc{ 0 }, g_playerSkel{ 0 };
 
-SRWLOCK g_lock = SRWLOCK_INIT;
-uint32_t g_bufA[kMaxDwords], g_bufB[kMaxDwords];
-uint32_t* g_list = g_bufA;  // the last good list (under g_lock)
-uint32_t* g_work = g_bufB;
-uint32_t g_len = 0;
-uint64_t g_stamp = 0;
+// The own list, ready for the wire (written by the animation thread, taken by the frame thread).
+SRWLOCK g_txLock = SRWLOCK_INIT;
+uint32_t g_tx[kMaxDwords];
+uint32_t g_txLen = 0;
+bool g_txNew = false;
 
-std::atomic<long> g_captured{ 0 }, g_refused{ 0 }, g_replayed{ 0 }, g_stale{ 0 }, g_otherRig{ 0 }, g_figureCalls{ 0 };
+// The list to play on the figure: the partner's, or in a solo test the own one (frame thread writes).
+SRWLOCK g_rxLock = SRWLOCK_INIT;
+uint32_t g_rx[kMaxDwords];
+uint32_t g_rxLen = 0;
+uint64_t g_rxStamp = 0;
+
+std::atomic<long> g_captured{ 0 }, g_refused{ 0 }, g_received{ 0 }, g_badLists{ 0 }, g_replayed{ 0 }, g_stale{ 0 },
+	g_otherRig{ 0 }, g_figureCalls{ 0 }, g_clips{ 0 }, g_missing{ 0 };
 std::atomic<uint32_t> g_refusedOp{ 0 };
+std::atomic<uint64_t> g_lastMissing{ 0 };
 
-// The player's list -> a copy that is safe to run on another character of the same rig, or false.
-bool Clean(const uint32_t* t, uint32_t n, uint32_t* out, uint32_t& outLen) {
+// The player's list (the game's form) -> the wire form, safe to play on another character of the same
+// rig in this or the partner's game. Runs on the animation thread: only reads the game's own buffers.
+bool Encode(const uint32_t* t, uint32_t n, uint32_t* out, uint32_t& outLen) {
 	uint32_t o = 0;
 	bool header = false, term = false;
 	for (uint32_t i = 0; i < n && !term;) {
@@ -65,11 +77,30 @@ bool Clean(const uint32_t* t, uint32_t n, uint32_t* out, uint32_t& outLen) {
 			memcpy(out + o, t + i, sz * 4);
 			o += sz;
 			break;
+		case kClip: {  // {op, d1, clip lo, clip hi, slot, phase} -> {op|7, skeleton, name lo, name hi, slot, phase, d1}
+			if (sz != 6) return false;
+			uintptr_t clip = 0;
+			memcpy(&clip, t + i + 2, 8);
+			const uint64_t name = clip ? *reinterpret_cast<const uint64_t*>(clip + kClipName) : 0;
+			if (name) {
+				out[o] = Cmd(kClip, 7);
+				out[o + 1] = *reinterpret_cast<const uint32_t*>(clip + kClipSkelId);
+				memcpy(out + o + 2, &name, 8);
+				out[o + 4] = t[i + 4];
+				out[o + 5] = t[i + 5];
+				out[o + 6] = t[i + 1];
+				o += 7;
+			} else {
+				out[o] = Cmd(kEmpty, 2);
+				out[o + 1] = t[i + 4];
+				o += 2;
+			}
+			break;
+		}
 		case kTerm:
 			term = true;
 			[[fallthrough]];
-		case kClip: case kBlend: case kFlip: case kMirror: case kEmpty: case kCopySlot:
-			if (!header) return false;
+		case kBlend: case kFlip: case kMirror: case kEmpty: case kCopySlot:
 			memcpy(out + o, t + i, sz * 4);
 			o += sz;
 			break;
@@ -93,7 +124,7 @@ bool Clean(const uint32_t* t, uint32_t n, uint32_t* out, uint32_t& outLen) {
 		}
 		i += sz;
 	}
-	if (!header || !term) return false;
+	if (!net::AnimWireValid(out, o)) return false;
 	outLen = o;
 	return true;
 }
@@ -102,37 +133,78 @@ void Capture(uintptr_t list, uint32_t cursorIn) {
 	const uint32_t* buf = *reinterpret_cast<uint32_t* const*>(list);
 	const uint32_t cursorOut = *reinterpret_cast<const uint32_t*>(list + kListCursor);
 	if (!buf || cursorOut <= cursorIn || cursorOut - cursorIn > kMaxDwords) return;
-	AcquireSRWLockExclusive(&g_lock);
+	uint32_t wire[kMaxDwords];
 	uint32_t len = 0;
-	if (Clean(buf + cursorIn, cursorOut - cursorIn, g_work, len)) {
-		std::swap(g_list, g_work);
-		g_len = len;
-		g_stamp = GetTickCount64();
-		++g_captured;
-	} else {
+	if (!Encode(buf + cursorIn, cursorOut - cursorIn, wire, len)) {
 		++g_refused;
+		return;
 	}
-	ReleaseSRWLockExclusive(&g_lock);
+	AcquireSRWLockExclusive(&g_txLock);
+	memcpy(g_tx, wire, len * 4);
+	g_txLen = len;
+	g_txNew = true;
+	ReleaseSRWLockExclusive(&g_txLock);
+	++g_captured;
 }
 
-// Writes the player's list as the figure's. Returns what CreateAnimCmds returns (the slot count's
-// address; the caller reads it) or 0 to let the game build the figure's own list.
+uintptr_t LookupClip(uint32_t skel, uint64_t name) {
+	struct Result { uint32_t type, pad; uint64_t sid; uintptr_t clip; } res{};
+	using Fn = Result*(__fastcall*)(Result*, uint32_t, uint64_t);
+	reinterpret_cast<Fn>(g_base + kLookupAnimExactRva)(&res, skel, name);
+	// A clip whose data is not loaded (yet / any more) crashed the old mod: such a clip is not played.
+	return res.clip && *reinterpret_cast<const uintptr_t*>(res.clip + kClipData) ? res.clip : 0;
+}
+
+// Writes the received list (clips looked up in this game now) as the figure's. Returns what
+// CreateAnimCmds returns (the slot count's address; the caller reads it) or 0: the game builds its own.
 uintptr_t Replay(uintptr_t list) {
 	uint32_t* buf = *reinterpret_cast<uint32_t**>(list);
 	const uint32_t cursorIn = *reinterpret_cast<const uint32_t*>(list + kListCursor);
 	if (!buf) return 0;
-	uintptr_t r = 0;
-	AcquireSRWLockShared(&g_lock);
-	if (g_len && GetTickCount64() - g_stamp <= kFreshMs) {
-		memcpy(buf + cursorIn, g_list, g_len * 4);
-		*reinterpret_cast<uint32_t*>(list + kListCursor) = cursorIn + g_len;
-		*reinterpret_cast<uintptr_t*>(list + kListHeader) = 0;
-		*reinterpret_cast<uint32_t*>(list + kListMaxSlot) = 0;
-		r = reinterpret_cast<uintptr_t>(buf + cursorIn + 1);
+	uint32_t* out = buf + cursorIn;
+	uint32_t o = 0;
+	long clips = 0, missing = 0;
+	AcquireSRWLockShared(&g_rxLock);
+	const bool fresh = g_rxLen && GetTickCount64() - g_rxStamp <= kFreshMs;
+	for (uint32_t i = 0; fresh && i < g_rxLen;) {  // checked by AnimWireValid when it arrived
+		const uint32_t* w = g_rx + i;
+		const uint32_t op = w[0] & 0xFFFF, sz = w[0] >> 16;
+		if (op == kClip) {
+			uint64_t name = 0;
+			memcpy(&name, w + 2, 8);
+			++clips;
+			if (const uintptr_t clip = LookupClip(w[1], name)) {
+				out[o] = Cmd(kClip, 6);
+				out[o + 1] = w[6];
+				memcpy(out + o + 2, &clip, 8);
+				out[o + 4] = w[4];
+				out[o + 5] = w[5];
+				o += 6;
+			} else {  // not in this game's memory: bind pose into the same slot (the engine's own choice)
+				++missing;
+				g_lastMissing.store(name, std::memory_order_relaxed);
+				out[o] = Cmd(kEmpty, 2);
+				out[o + 1] = w[4];
+				o += 2;
+			}
+		} else {
+			memcpy(out + o, w, sz * 4);
+			o += sz;
+		}
+		i += sz;
 	}
-	ReleaseSRWLockShared(&g_lock);
-	++(r ? g_replayed : g_stale);
-	return r;
+	ReleaseSRWLockShared(&g_rxLock);
+	if (!o) {
+		++g_stale;
+		return 0;
+	}
+	*reinterpret_cast<uint32_t*>(list + kListCursor) = cursorIn + o;
+	*reinterpret_cast<uintptr_t*>(list + kListHeader) = 0;
+	*reinterpret_cast<uint32_t*>(list + kListMaxSlot) = 0;
+	++g_replayed;
+	g_clips += clips;
+	g_missing += missing;
+	return reinterpret_cast<uintptr_t>(out + 1);
 }
 
 // The skeleton of the character an AnimControl belongs to. In Part I CreateAnimCmds never reads its
@@ -142,13 +214,13 @@ uintptr_t SkeletonOf(uintptr_t ac) {
 	return fg ? *reinterpret_cast<const uintptr_t*>(fg + kFgSkeleton) : 0;
 }
 
-// Animation threads. Nothing here calls the engine; memory is the engine's own buffers.
+// Animation threads. Engine memory is the engine's own buffers; the only call is the clip lookup.
 uintptr_t __fastcall Hook_CreateAnimCmds(uintptr_t ac, uintptr_t ctx, uintptr_t list) {
 	if (ac && list) {
 		if (ac == g_figureAc.load(std::memory_order_acquire)) {
 			++g_figureCalls;
 			// The figure's object may have been moved in memory since the script thread looked: only a
-			// character with the player's skeleton gets the player's list.
+			// character with the player's skeleton gets the list.
 			const uintptr_t skel = SkeletonOf(ac);
 			if (skel && skel == g_playerSkel.load(std::memory_order_relaxed)) {
 				if (const uintptr_t r = Replay(list)) return r;
@@ -232,9 +304,9 @@ bool Init() {
 	return true;
 }
 
-void SetFigure(uint64_t sid, uint64_t now) {
-	const uintptr_t player = sid ? PlayerObject() : 0;
-	const uintptr_t obj = player ? FindFigure(sid, now) : 0;
+void SetFigure(uint64_t sid, bool capture, uint64_t now) {
+	const uintptr_t player = sid || capture ? PlayerObject() : 0;
+	const uintptr_t obj = player && sid ? FindFigure(sid, now) : 0;
 	uintptr_t ac = 0;
 	if (obj) {
 		const uint32_t mine = HierarchyId(player), its = HierarchyId(obj);
@@ -250,12 +322,37 @@ void SetFigure(uint64_t sid, uint64_t now) {
 	if (!sid) g_sid = 0;
 }
 
+bool TakeOwn(std::vector<uint32_t>& out) {
+	AcquireSRWLockExclusive(&g_txLock);
+	const bool fresh = g_txNew;
+	if (fresh) out.assign(g_tx, g_tx + g_txLen);
+	g_txNew = false;
+	ReleaseSRWLockExclusive(&g_txLock);
+	return fresh;
+}
+
+void SetRemote(const std::vector<uint32_t>& list) {
+	if (!net::AnimWireValid(list.data(), static_cast<uint32_t>(list.size()))) {
+		++g_badLists;
+		return;
+	}
+	AcquireSRWLockExclusive(&g_rxLock);
+	memcpy(g_rx, list.data(), list.size() * 4);
+	g_rxLen = static_cast<uint32_t>(list.size());
+	g_rxStamp = GetTickCount64();
+	ReleaseSRWLockExclusive(&g_rxLock);
+	++g_received;
+}
+
 void LogStats(uint64_t now) {
-	if (!g_figureAc.load() || now - g_lastStats < 5000) return;
+	if (now - g_lastStats < 5000) return;
+	if (!g_figureAc.load() && !g_captured.load() && !g_received.load()) return;
 	g_lastStats = now;
-	Log("mirror: 5 s: %ld lists taken, %ld refused (op %02X), figure: %ld calls, %ld mirrored, %ld without a fresh list, %ld other skeleton",
-		g_captured.exchange(0), g_refused.exchange(0), g_refusedOp.load(), g_figureCalls.exchange(0),
-		g_replayed.exchange(0), g_stale.exchange(0), g_otherRig.exchange(0));
+	Log("mirror: 5 s: own %ld taken / %ld refused (op %02X); lists in %ld (%ld bad); figure %ld calls, %ld played, "
+		"%ld without a fresh list, %ld other skeleton; clips %ld, not found here %ld (last %016llX)",
+		g_captured.exchange(0), g_refused.exchange(0), g_refusedOp.load(), g_received.exchange(0), g_badLists.exchange(0),
+		g_figureCalls.exchange(0), g_replayed.exchange(0), g_stale.exchange(0), g_otherRig.exchange(0),
+		g_clips.exchange(0), g_missing.exchange(0), static_cast<unsigned long long>(g_lastMissing.load()));
 }
 
 }  // namespace mirror
