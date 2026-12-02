@@ -116,7 +116,7 @@ void Try(const coop::PartnerView& p, const coop::MeView& me) {
 void Request() { g_request = true; }
 
 void Tick(const coop::PartnerView& p, const coop::MeView& me, uint64_t now) {
-	if (!me.inLevel) g_obj = 0;  // gone with the level
+	if (!me.inLevel) g_obj = g_ref = 0;  // gone with the level
 	if (g_request.exchange(false)) Try(p, me);
 	if (!g_obj || me.cutscene || now - g_lastMove < 100) return;
 	g_lastMove = now;
