@@ -154,7 +154,8 @@ void Keys(uint64_t now) {
 		g_test = !g_test;
 		coop::ClearPartnerTrail();
 		Log("F10: test copy %s", g_test ? "on" : "off");
-		menu::Notify(g_test ? "Test copy on (F10 - off)" : "Test copy off", g_test ? "Тестовая копия включена (F10 - выкл.)" : "Тестовая копия выключена");
+		menu::Notify(g_test ? "Test copy on. F11 - puppet mode, F9 - figure without NPCs, F10 - off" : "Test copy off",
+			g_test ? "Тестовая копия включена. F11 - марионетка, F9 - фигура без NPC, F10 - выкл." : "Тестовая копия выключена");
 	}
 }
 

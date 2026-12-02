@@ -1,6 +1,6 @@
 #pragma once
 // F9 experiment: make the partner's figure with spawn-object, without any NPC spawner (for levels
-// where the copy has nothing to be made from). Each press tries the next way of calling it and logs
+// where the copy has nothing to be made from). One press tries every way of calling it and logs
 // the result; a figure that appears is moved to the partner (no animation yet). Script thread.
 #include <cstdint>
 

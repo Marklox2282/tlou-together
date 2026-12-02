@@ -60,28 +60,31 @@ void Try(const coop::PartnerView& p, const coop::MeView& me) {
 		Hide(g_obj);
 		g_obj = 0;
 	}
-	const int n = g_next;
-	const Variant& v = kVariants[n];
+	// One press tries the ways one after another until one gives a figure (the last tried is in the log
+	// if the game crashes). A way that worked is tried first next time.
 	float pos[3] = { me.loc.pos[0] + 2.0f, me.loc.pos[1], me.loc.pos[2] };
-	const uint64_t frame = BoundFrame(pos, me.loc.rot);
-	const uint64_t artSid = Sid(art.c_str()), typeSid = Sid(v.type);
-	Log("probe: try %d/%d: spawn-object %s %s (art %s)", n + 1, kCount, v.typeFirst ? v.type : art.c_str(),
-		v.typeFirst ? art.c_str() : v.type, art.c_str());
-	const uint64_t id = frame ? Call(g_dc.spawnObject, { v.typeFirst ? typeSid : artSid, v.typeFirst ? artSid : typeSid, frame, 0, 0 }) : 0;
-	Locator at{};
-	const bool exists = id && (Call(g_dc.entityExists, { id }) & 1);
-	const bool located = id && NpcLocator(id, at);
-	Log("probe: result %016llX exists=%d locator=%d at (%.1f %.1f %.1f)", static_cast<unsigned long long>(id), exists, located,
-		at.pos[0], at.pos[1], at.pos[2]);
-	if (id && located) {
-		g_obj = id;
-		menu::Notify("F9: try %s worked - is there a figure 2 m away?", "F9: проба %s сработала - видна фигура в 2 м?",
-			std::to_string(n + 1));
-		return;  // the same way next time
+	const uint64_t artSid = Sid(art.c_str());
+	for (int k = 0; k < kCount; ++k) {
+		const int n = (g_next + k) % kCount;
+		const Variant& v = kVariants[n];
+		const uint64_t frame = BoundFrame(pos, me.loc.rot), typeSid = Sid(v.type);
+		Log("probe: try %d/%d: spawn-object %s %s (art %s)", n + 1, kCount, v.typeFirst ? v.type : art.c_str(),
+			v.typeFirst ? art.c_str() : v.type, art.c_str());
+		const uint64_t id = frame ? Call(g_dc.spawnObject, { v.typeFirst ? typeSid : artSid, v.typeFirst ? artSid : typeSid, frame, 0, 0 }) : 0;
+		Locator at{};
+		const bool exists = id && (Call(g_dc.entityExists, { id }) & 1);
+		const bool located = id && NpcLocator(id, at);
+		Log("probe: result %016llX exists=%d locator=%d at (%.1f %.1f %.1f)", static_cast<unsigned long long>(id), exists, located,
+			at.pos[0], at.pos[1], at.pos[2]);
+		if (id && located) {
+			g_obj = id;
+			g_next = n;
+			menu::Notify("F9: a figure was made (way %s) - look 2 m to the side", "F9: фигура создана (способ %s) - посмотрите в 2 м сбоку",
+				std::to_string(n + 1));
+			return;
+		}
 	}
-	g_next = (n + 1) % kCount;
-	menu::Notify("F9: try %s gave nothing, press F9 for the next", "F9: проба %s не дала результата, F9 - следующая",
-		std::to_string(n + 1));
+	menu::Notify("F9: the game made no figure - send tlou-coop.log", "F9: игра не создала фигуру - пришлите tlou-coop.log");
 }
 
 }  // namespace
