@@ -166,7 +166,7 @@ bool InitNatives() {
 		{ &g_dc.clearAimAt, "npc-clear-aim-at" }, { &g_dc.throwProjectile, "throw-projectile" },
 		{ &g_dc.healProgress, "player-get-heal-progress" }, { &g_dc.gesture, "gesture_" },
 		{ &g_dc.gestureParams, "alloc-gesture-play-params" }, { &g_dc.getDifficulty, "get-difficulty" },
-		{ &g_dc.setDifficulty, "set-difficulty" },
+		{ &g_dc.setDifficulty, "set-difficulty" }, { &g_dc.spawnObject, "spawn-object" },
 	};
 	for (const auto& [slot, name] : optional)
 		if (!(*slot = FindNative(name))) Log("natives: %s not found (optional)", name);

@@ -49,7 +49,7 @@ struct Natives {
 	NativeFn playerHealth, playerWeapon, isFiring, isCrouched, isAiming, cameraLocator, hudMessage;
 	// optional (nullptr if missing)
 	NativeFn setObjectLocator, totalAmmo, cinematicPlaying, moviePlaying, flashlightOn, setPropFlashlight, playSound;
-	NativeFn aimAtPoint, clearAimAt, throwProjectile, healProgress, gesture, gestureParams, getDifficulty, setDifficulty;
+	NativeFn aimAtPoint, clearAimAt, throwProjectile, healProgress, gesture, gestureParams, getDifficulty, setDifficulty, spawnObject;
 };
 extern Natives g_dc;
 bool InitNatives();  // false if a required one is missing

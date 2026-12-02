@@ -10,6 +10,7 @@
 #include "coop/enemies.hpp"
 #include "coop/objects.hpp"
 #include "coop/partner.hpp"
+#include "coop/probe.hpp"
 #include "coop/session.hpp"
 #include "coop/state.hpp"
 #include "coop/story.hpp"
@@ -144,6 +145,10 @@ void Keys(uint64_t now) {
 	if (KeyPressed(VK_F6)) Leave();
 	if (KeyPressed(VK_F7)) coop::Request(Teleport);
 	if (KeyPressed(VK_F5)) coop::Request(LoadPartner);
+	if (KeyPressed(VK_F9)) {
+		Log("F9: spawn probe");
+		probe::Request();
+	}
 	if (KeyPressed(VK_F10)) {
 		g_test = !g_test;
 		coop::ClearPartnerTrail();
@@ -485,6 +490,7 @@ void ScriptTick(uint64_t now) {
 	enemies::Tick(p.connected && me.inLevel, p.host, me.cutscene || p.cutscene, partner::Current(),
 		story::LastOwnShotMs(), partner::LastCopyShotMs(), now);
 	objects::Tick(p.connected, me, now);
+	probe::Tick(p, me, now);
 }
 
 }  // namespace session

@@ -24,6 +24,7 @@ Zero character setup: both players always play as the current chapter's main her
 | F5 | Load partner's chapter |
 | F6 | Disconnect / leave lobby |
 | F8 | Without a lobby: search for a Steam friend who also pressed F8 |
+| F9 | Experiment: make the partner's figure without an NPC spawner (each press tries the next way, see the log) |
 | F10 | Test copy: follows you with a delay (solo testing) |
 
 ## Install
