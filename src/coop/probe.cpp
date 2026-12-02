@@ -78,6 +78,11 @@ void Try(const coop::PartnerView& p, const coop::MeView& me) {
 			at.pos[0], at.pos[1], at.pos[2]);
 		if (id && located) {
 			g_obj = id;
+			// A SimpleNpc stands in T-pose until it is told to do something: idle starts its animations.
+			if (g_dc.simpleNpcIdle && v.type == kVariants[0].type) {
+				Call(g_dc.simpleNpcIdle, { id });
+				Log("probe: simple-npc-idle sent");
+			}
 			g_next = n;
 			menu::Notify("F9: a figure was made (way %s) - look 2 m to the side", "F9: фигура создана (способ %s) - посмотрите в 2 м сбоку",
 				std::to_string(n + 1));
