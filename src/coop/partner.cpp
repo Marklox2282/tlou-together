@@ -46,7 +46,8 @@ uint64_t g_forTask = 0;
 std::vector<spawners::Candidate> g_candidates;
 std::vector<uintptr_t> g_bad;       // spawners whose copy vanished or was held back
 std::vector<uint64_t> g_putAway;    // hidden old copies: a spawner may hand one back
-int g_failures = 0, g_vanished = 0;
+int g_failures = 0, g_vanished = 0, g_abandons = 0;
+uint64_t g_pauseUntil = 0;  // every spawner here is held far away: stop making and hiding copies for a while
 uint64_t g_lastTry = 0, g_lastList = 0, g_lookWaitSince = 0, g_lastExistCheck = 0, g_lastFollow = 0, g_lastStance = 0,
 	g_lastShot = 0, g_lastHeal = 0, g_lastFar = 0;
 bool g_far = false, g_loggedTooFar = false;
@@ -198,6 +199,12 @@ void Follow(const Loc& target, uint64_t delay, uint64_t now) {
 		g_bad.push_back(g_copy.spawner);
 		PutAway("held at its spawner");
 		g_lastTry = now - 2000;
+		// Military district: 50 spawners, all held 135 m away - making and hiding one every 1.5 s lagged the game.
+		if (++g_abandons >= 3) {
+			g_abandons = 0;
+			g_pauseUntil = now + 20000;
+			Log("partner: copies keep being pulled away here - next try in 20 s");
+		}
 		break;
 	case coop::FollowCmd::None:
 		break;
@@ -353,7 +360,7 @@ void Tick(const Config& cfg, const coop::PartnerView& p, const coop::MeView& me,
 	if (tooFar || p.cutscene || me.cutscene) return;  // a position in a cutscene is not a place on the map
 
 	if (!g_copy.npc) {
-		if (now - g_lastTry < (g_failures >= 7 ? 15000u : 3000u)) return;
+		if (now < g_pauseUntil || now - g_lastTry < (g_failures >= 7 ? 15000u : 3000u)) return;
 		// The partner's look comes with their poses: wait briefly, then fall back to our own hero look.
 		if (p.look.empty() && p.connected) {
 			if (!g_lookWaitSince) g_lookWaitSince = now;
@@ -376,6 +383,7 @@ void Tick(const Config& cfg, const coop::PartnerView& p, const coop::MeView& me,
 		return;
 	}
 	if (now - g_copy.spawnedAt > 2500) g_vanished = 0;
+	if (now - g_copy.spawnedAt > 30000) g_abandons = 0;
 	const bool puppet = g_puppetOn.load();
 	if (puppet != g_wasPuppet) {
 		g_wasPuppet = puppet;
