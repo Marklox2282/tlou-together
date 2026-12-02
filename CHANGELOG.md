@@ -1,12 +1,15 @@
 # Changelog
 
-## 1.2.0 (not released yet)
+## 1.2.0
 
 - F9: a figure made without any NPC that plays exactly the partner's animation (the game's animation
   command list, clips sent by name and looked up in the receiver's game). Alone, it stands next to the
   player and plays the player's own animation. Method from Twelve Weeks / TLOU2-Coop (GPL-3.0).
 - New variable-size network message for the animation list (~1.4 KB, 30/s); every received list is
   checked (header, terminator, command sizes, every pose slot index) before the game sees it.
+- Fixed: the test copy (F10) stopped making and hiding copies every 1.5 s where every spawner holds its
+  copy far away (it lagged the game); it now waits 20 s after 3 such copies.
+- Fixed: an F9 experiment could crash the game.
 
 ## 1.1.0
 
