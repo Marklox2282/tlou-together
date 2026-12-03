@@ -9,6 +9,7 @@
 namespace probe {
 
 void Request();  // any thread (F9)
+bool Active();   // script thread: the figure is there (it is the partner; no NPC copy then)
 void Tick(const coop::PartnerView& p, const coop::MeView& me, uint64_t nowMs);
 
 }  // namespace probe

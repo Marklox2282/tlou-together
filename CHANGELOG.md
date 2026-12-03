@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The partner is the figure without an NPC, made by itself (no F9): it plays the partner's exact
+  animation. The old NPC copy (walks by itself, jumps to catch up) only where the game makes no figure.
+- F10 test partner: the figure follows the own trail 1 s behind with the own animation 1 s later, as a
+  partner over the network would.
+- The lobby window updates while open.
+
 ## 1.2.0
 
 - F9: a figure made without any NPC that plays exactly the partner's animation (the game's animation

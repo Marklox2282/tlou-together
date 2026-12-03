@@ -32,22 +32,9 @@ constexpr int kCount = static_cast<int>(sizeof(kVariants) / sizeof(kVariants[0])
 
 std::atomic<bool> g_request{ false };
 int g_next = 0;
-uint64_t g_obj = 0, g_ref = 0, g_lastMove = 0, g_lastAnim = 0, g_lastAnimLog = 0;
-
-// Logs the own player's current body animation while the figure exists (test copy, F10).
-void LogAnim(uint64_t now) {
-	AnimNow a;
-	if (!PlayerAnim(a)) return;
-	if (a.anim == g_lastAnim) return;
-	g_lastAnim = a.anim;
-	if (now - g_lastAnimLog > 300) {
-		g_lastAnimLog = now;
-		Log("probe: my anim %016llX state %016llX phase %.2f",
-			static_cast<unsigned long long>(a.anim), static_cast<unsigned long long>(a.state), a.phase);
-	}
-	// send-event play-animation with the anim id as a symbol crashed the game (it wants another kind of
-	// argument): the figure is not animated until that is understood. Only the reading is kept.
-}
+uint64_t g_obj = 0, g_ref = 0, g_lastMove = 0, g_lastAuto = 0;
+int g_autoFails = 0;
+constexpr uint64_t kNetDelayMs = 120, kTestDelayMs = 1000;  // as the copy and the animation (session)  // automatic figures the game did not make in this level: after 3 the NPC copy stays
 
 void Hide(uint64_t obj) {
 	Locator l{};
@@ -58,21 +45,21 @@ void Hide(uint64_t obj) {
 	}
 }
 
-void Try(const coop::PartnerView& p, const coop::MeView& me) {
+bool Try(const coop::PartnerView& p, const coop::MeView& me, bool quiet) {
 	if (!g_dc.spawnObject) {
 		Log("probe: spawn-object not found in this game build");
-		menu::Notify("F9: spawn-object is not available", "F9: spawn-object недоступен");
-		return;
+		if (!quiet) menu::Notify("F9: spawn-object is not available", "F9: spawn-object недоступен");
+		return false;
 	}
 	if (!me.inLevel || me.cutscene) {
-		menu::Notify("F9: only in a level, not in a cutscene", "F9: только на уровне и не в катсцене");
-		return;
+		if (!quiet) menu::Notify("F9: only in a level, not in a cutscene", "F9: только на уровне и не в катсцене");
+		return false;
 	}
 	const std::string art = !p.look.empty() && !p.test ? p.look : me.look;
 	if (art.empty()) {
 		Log("probe: no look to use yet");
-		menu::Notify("F9: no look yet, try again in a few seconds", "F9: облика ещё нет, попробуйте через пару секунд");
-		return;
+		if (!quiet) menu::Notify("F9: no look yet, try again in a few seconds", "F9: облика ещё нет, попробуйте через пару секунд");
+		return false;
 	}
 	for (uint64_t* o : { &g_obj, &g_ref })
 		if (*o) {
@@ -97,53 +84,67 @@ void Try(const coop::PartnerView& p, const coop::MeView& me) {
 			at.pos[0], at.pos[1], at.pos[2]);
 		if (id && located) {
 			g_obj = id;
-			g_lastAnim = 0;
 			// A SimpleNpc stands in T-pose until it is told to do something: idle starts its animations.
 			if (g_dc.simpleNpcIdle && v.type == kVariants[0].type) {
 				Call(g_dc.simpleNpcIdle, { id });
 				Log("probe: simple-npc-idle sent");
 			}
 			g_next = n;
-			menu::Notify("F9: the figure stands next to you and copies your movements", "F9: фигура стоит рядом и повторяет ваши движения");
-			return;
+			if (!quiet) menu::Notify("F9: the figure stands next to you and copies your movements", "F9: фигура стоит рядом и повторяет ваши движения");
+			return true;
 		}
 	}
-	menu::Notify("F9: the game made no figure - send tlou-coop.log", "F9: игра не создала фигуру - пришлите tlou-coop.log");
+	if (!quiet) menu::Notify("F9: the game made no figure - send tlou-coop.log", "F9: игра не создала фигуру - пришлите tlou-coop.log");
+	return false;
 }
 
 }  // namespace
 
 void Request() { g_request = true; }
 
+bool Active() { return g_obj != 0; }
+
 void Tick(const coop::PartnerView& p, const coop::MeView& me, uint64_t now) {
-	if (!me.inLevel) g_obj = g_ref = 0;  // gone with the level
-	if (g_request.exchange(false)) Try(p, me);
-	if (g_obj && p.test && !me.cutscene) LogAnim(now);
+	if (!me.inLevel) {  // gone with the level
+		g_obj = g_ref = 0;
+		g_autoFails = 0;
+	}
+	if (g_request.exchange(false)) Try(p, me, false);
+	// The partner (or the F10 test partner) is this figure: made by itself, the NPC copy only if the
+	// game makes no figure here.
+	const bool partner = (p.connected || p.test) && me.inLevel && !me.cutscene;
+	if (partner && !g_obj && g_autoFails < 3 && now - g_lastAuto >= 5000) {
+		g_lastAuto = now;
+		if (Try(p, me, true)) {
+			g_autoFails = 0;
+			menu::Notify("The partner's figure is here", "Фигура напарника на месте");
+		} else if (++g_autoFails == 3) {
+			Log("probe: no figure here - the NPC copy stays the partner");
+		}
+	}
 	mirror::SetFigure(g_obj && !me.cutscene ? g_obj : 0, p.connected && me.inLevel && !me.cutscene, now);
 	mirror::LogStats(now);
 	if (!g_obj || me.cutscene) return;
-	// Solo test: the figure stands 1.5 m beside the player every frame and plays the player's own animation.
-	if (!p.connected) {
+	// F9 alone: the figure stands 1.5 m beside the player every frame and plays the player's own animation.
+	if (!partner) {
 		const float* q = me.loc.rot;  // the player's local x axis
 		const float ax[3] = { 1 - 2 * (q[1] * q[1] + q[2] * q[2]), 2 * (q[0] * q[1] + q[2] * q[3]), 2 * (q[0] * q[2] - q[1] * q[3]) };
 		const float at[3] = { me.loc.pos[0] + 1.5f * ax[0], me.loc.pos[1] + 1.5f * ax[1], me.loc.pos[2] + 1.5f * ax[2] };
 		PlaceNpc(g_obj, at, me.loc.rot);
 		return;
 	}
-	if (now - g_lastMove < 500) {  // with the partner: where the partner is, every frame
-		coop::Loc to;
-		if (coop::PartnerAt(now, 100, to)) PlaceNpc(g_obj, to.pos, to.rot);
-		return;
-	}
-	g_lastMove = now;
-	Locator cur{};
-	if (!NpcLocator(g_obj, cur)) {
-		Log("probe: the figure is gone");
-		g_obj = 0;
-		return;
+	// With the partner: where the partner was a moment ago, every frame (the animation has the same delay).
+	if (now - g_lastMove >= 500) {
+		g_lastMove = now;
+		Locator cur{};
+		if (!NpcLocator(g_obj, cur)) {
+			Log("probe: the figure is gone");
+			g_obj = 0;
+			return;
+		}
 	}
 	coop::Loc to;
-	if ((p.connected || p.test) && coop::PartnerAt(now, p.test && !p.connected ? 1000 : 120, to)) PlaceNpc(g_obj, to.pos, to.rot);
+	if (coop::PartnerAt(now, p.connected ? kNetDelayMs : kTestDelayMs, to)) PlaceNpc(g_obj, to.pos, to.rot);
 }
 
 }  // namespace probe

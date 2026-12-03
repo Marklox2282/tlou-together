@@ -24,9 +24,9 @@ Zero character setup: both players always play as the current chapter's main her
 | F5 | Load partner's chapter |
 | F6 | Disconnect / leave lobby |
 | F8 | Without a lobby: search for a Steam friend who also pressed F8 |
-| F9 | A figure without any NPC that plays the partner's exact animation; alone it stands next to you and copies you |
+| F9 | Make the partner's figure again (it appears by itself); alone: a figure next to you that copies you |
 | F11 | Puppet mode on/off: the copy does not walk by itself, it is put exactly where the partner is every frame |
-| F10 | Test copy: follows you with a delay (solo testing) |
+| F10 | Test partner (solo): a figure follows your trail 1 s behind, with your movements 1 s later |
 
 ## Install
 

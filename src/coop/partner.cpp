@@ -11,6 +11,7 @@
 #include "game/looks.hpp"
 #include "game/spawners.hpp"
 #include "log.hpp"
+#include "coop/probe.hpp"
 #include "ui/menu.hpp"
 
 using namespace engine;
@@ -320,7 +321,7 @@ void TogglePuppet() { g_puppetOn = !g_puppetOn; }
 uint64_t LastCopyShotMs() { return g_copyShotAt; }
 
 void Tick(const Config& cfg, const coop::PartnerView& p, const coop::MeView& me, uint64_t now) {
-	const bool wanted = (p.connected || p.test) && me.inLevel;
+	const bool wanted = (p.connected || p.test) && me.inLevel && !probe::Active();  // the figure is the partner
 	if (!wanted) {
 		if (g_copy.npc && me.inLevel) PutAway("partner gone");
 		else if (g_copy.npc) Forget("level unloaded");

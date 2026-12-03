@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <deque>
 
 #include "config.hpp"
 #include "coop/enemies.hpp"
@@ -27,6 +28,7 @@ namespace session {
 namespace {
 
 constexpr uint64_t kPoseEveryMs = 33, kStateEveryMs = 250;
+constexpr uint64_t kTestAnimDelayMs = 1000;  // F10: the figure follows the own trail 1 s behind
 constexpr uint64_t kDeathReloadMs = 2000;
 constexpr uint64_t kFollowSettleMs = 3000, kFollowCooldownMs = 20000;
 constexpr int kFollowTriesPerChapter = 2;
@@ -155,8 +157,8 @@ void Keys(uint64_t now) {
 		g_test = !g_test;
 		coop::ClearPartnerTrail();
 		Log("F10: test copy %s", g_test ? "on" : "off");
-		menu::Notify(g_test ? "Test copy on. F11 - puppet mode, F9 - figure without NPCs, F10 - off" : "Test copy off",
-			g_test ? "Тестовая копия включена. F11 - марионетка, F9 - фигура без NPC, F10 - выкл." : "Тестовая копия выключена");
+		menu::Notify(g_test ? "Test partner on: a figure 1 s behind you, with your movements. F10 - off" : "Test partner off",
+			g_test ? "Тестовый напарник: фигура в 1 с позади вас, с вашими движениями. F10 - выкл." : "Тестовый напарник выключен");
 	}
 }
 
@@ -446,15 +448,26 @@ void FrameTick(uint64_t now) {
 	// partner's onto the figure.
 	{
 		static std::vector<uint32_t> own, theirs;
+		static std::deque<std::pair<uint64_t, std::vector<uint32_t>>> delayed;  // F10: as if 1 s away
 		static uint64_t lastAnim = 0;
+		if (!g_test || connected) delayed.clear();
 		if (mirror::TakeOwn(own)) {
-			if (!connected) {
+			if (!connected && g_test) {
+				if (delayed.size() < 400) delayed.emplace_back(now, own);
+			} else if (!connected) {
 				mirror::SetRemote(own);
 			} else if (now - lastAnim >= kPoseEveryMs) {
 				lastAnim = now;
 				g_link.SendAnim(own.data(), static_cast<uint32_t>(own.size()), static_cast<uint32_t>(now));
 			}
 		}
+		bool due = false;
+		while (!delayed.empty() && now - delayed.front().first >= kTestAnimDelayMs) {
+			own.swap(delayed.front().second);
+			delayed.pop_front();
+			due = true;
+		}
+		if (due) mirror::SetRemote(own);
 		uint32_t theirMs = 0;
 		if (connected && g_link.TakeAnim(theirs, theirMs)) mirror::SetRemote(theirs);
 	}
