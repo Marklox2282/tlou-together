@@ -1,61 +1,82 @@
-# tlou-coop v2 (Beta / Early Development)
+# tlou-together
 
-> ⚠️ **Early development / Beta.** Expect bugs, desyncs, and crashes. Rewritten from scratch based on lessons from the previous version and still under active testing.
+Experimental two-player story co-op for **The Last of Us Part I** (PC, Steam).
 
-Unofficial two-player story co-op mod for **The Last of Us Part I** (PC, Steam build 18995818).
-Zero character setup: both players always play as the current chapter's main hero (Joel, Ellie, or Sarah in the Prologue).
+> tlou-together is an unofficial fan project. It is not affiliated with, endorsed by or sponsored by
+> Sony Interactive Entertainment or Naughty Dog. "The Last of Us" is a trademark of its owners. You
+> need your own legitimately purchased copy of the game (Steam). This repository contains no game
+> files and no assets taken from the game.
 
-## Features (Beta)
+Based on the reverse-engineering and approach of [TLOU2-Coop](https://github.com/cheese123113/TLOU2-Coop)
+(GPL-3.0), which builds on [Twelve Weeks](https://github.com/kelliex3/Twelve-Weeks)
+([twelve-weeks.com](https://twelve-weeks.com/)); the partner's animation replay is their method,
+ported to Part I. Licensed GPL-3.0.
 
-- **Steam Lobby**: **MULTIPLAYER** item in the main and pause menus — create a lobby (lobby code is copied to your clipboard automatically), join by code from the clipboard, or invite a friend via Steam. Steam invites are supported too.
-- **Partner in your world**: an NPC copy in the chapter's main hero look that follows your partner (walk / run / sprint), crouches, holds their weapon, aims with pitch, shoots, throws items (bricks, bottles, molotovs, bombs), plays medkit healing gestures, and toggles their flashlight.
-- **Shared enemies & companions**: enemy damage and kills sync between both players; companion (Tess, Ellie, etc.) and nearby enemy positions gently sync on the guest.
-- **Doors, planks, and ladders**: opened doors and moved planks/ladders sync between players.
-- **Shared death** (configurable in `tlou-coop.ini`): when one player dies, both reload the checkpoint.
-- **Host chapter & difficulty sync**: the guest automatically loads into the host's chapter and plays on the host's difficulty.
-- **Auto-update**: signed releases are downloaded at game start; a file with a wrong signature is rejected.
-- **Version check**: the lobby warns if both players do not have the same mod version.
+**Status: early test builds.** Expect bugs and crashes. Works only with Steam build 18995818 of the game.
 
-## Keys
+## What works
 
-| Key | Action |
-|---|---|
-| F7 | Teleport to partner |
-| F5 | Load partner's chapter |
-| F6 | Disconnect / leave lobby |
-| F8 | Without a lobby: search for a Steam friend who also pressed F8 |
-| F9 | Make the partner's figure again (it appears by itself); alone: a figure next to you that copies you |
-| F11 | Puppet mode on/off: the copy does not walk by itself, it is put exactly where the partner is every frame |
-| F10 | Test partner (solo): a figure follows your trail 1 s behind, with your movements 1 s later |
+- **Your partner in your world** as a figure that plays their exact animation: walking, running,
+  crouching, jumping, aiming - the same animation their game plays, sent about 30 times a second.
+  It appears by itself when you are connected; where the game cannot make it, an NPC copy that
+  walks after your partner stands in.
+- Both players are always the chapter's hero (Joel, Ellie, or Sarah in the Prologue).
+- **Steam lobby** from the game's menu (**MULTIPLAYER**), by invite or by code; no port forwarding.
+  Players with different mod versions are told so and not connected.
+- **The guest follows the host**: loads the host's chapter and plays on the host's difficulty.
+- **Shared enemies**: an enemy you hurt or kill is hurt or killed in your partner's game too; the
+  host's companions and nearby enemies are gently kept in place on the guest.
+- **Shared world**: opened doors and moved planks/ladders; throws (bricks, bottles, molotovs, bombs).
+- **Shared death** (optional): when one player dies, both reload the checkpoint.
+- **Auto-update** from this repository's releases; every update is signed and checked.
+
+Not yet: the partner's weapon in the figure's hands, synchronized cutscenes, items.
 
 ## Install
 
-1. Download `winmm.dll` from Releases (or build it yourself, see below).
-2. Place `winmm.dll` next to `tlou-i.exe`:
-   `C:\Program Files (x86)\Steam\steamapps\common\The Last of Us Part I`
-3. Both players must have the **exact same** version. The mod updates itself: at game start it checks the latest GitHub release, verifies the author's signature and installs it (it starts right away, no restart). Turn off with `auto_update=off` in `tlou-coop.ini`.
-4. Uninstall: delete `winmm.dll` from the game folder.
+1. Download `winmm.dll` from the [latest release](../../releases/latest).
+2. Steam > Library > The Last of Us Part I > Manage > Browse local files. Put `winmm.dll` there.
+3. Later versions download themselves at game start and start right away (`auto_update=off` in
+   `tlou-coop.ini` turns that off). Both players need the same version.
 
-On first run, `tlou-coop.ini` (settings with comments), `tlou-coop.log`, and `tlou-coop-crash.log` (on crashes) are created next to the game executable.
+Uninstall: delete `winmm.dll` (and the `tlou-coop.*` files) from the game folder.
+
+## Play
+
+Main menu (or pause menu) > **MULTIPLAYER** > **Create lobby**: the lobby code (e.g. `0D7C-RFW-K3P9`)
+is copied to your clipboard; send it to your friend, or **Invite** opens the Steam invite window.
+Your friend copies the code and picks **Join by code** (or accepts the Steam invite). The last part of
+the code is a secret: only people with the whole code or your Steam friends can connect.
+The host starts the story; the guest is loaded to the same place by itself.
+
+| Key | Action |
+|---|---|
+| F7 | Teleport to your partner |
+| F5 | Load your partner's chapter |
+| F6 | Disconnect / leave the lobby |
+| F8 | Without a lobby: connect to a Steam friend who also pressed F8 |
+| F9 | Make the partner's figure again; alone: a figure next to you that copies you |
+| F10 | Test partner (alone): a figure follows your trail 1 s behind with your movements |
+| F11 | Puppet mode for the NPC copy (it is put exactly where the partner is) |
+
+Settings: `tlou-coop.ini` (created next to the game on first run, with comments).
+Logs: `tlou-coop.log`, and `tlou-coop-crash.log` after a crash, in the game folder.
 
 ## Build
 
-Requires CMake, Ninja, and LLVM (`clang-cl`), Windows x64. Release builds only.
+Needs CMake, Ninja and LLVM (clang-cl), Windows x64. Release builds only.
 
-```
+```powershell
 cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
 cmake --build build
 build\unittest.exe
 build\netsim.exe
 ```
 
-- `unittest`: tests lobby codes, packets, ini parsing, partner trail, follow decisions, and NPC spawner selection rules.
-- `netsim`: runs two network links over loopback UDP (handshake, poses, reliable events, ping, version mismatch, timeout, fast restart).
+`unittest` tests lobby codes, packets, the animation list check, ini parsing, the partner's trail and
+follow decisions, and spawner choice; `netsim` runs two network links over loopback UDP (handshake,
+poses, events, animation lists, ping, version mismatch, timeout, restart). Releases are made with
+`python tools/release.py` after raising the version in `src/version.hpp`; it signs with the
+maintainer's private key, which is never in this repository.
 
-## Developer Notes
-
-Architecture details, game RVAs, and lessons from the previous project are documented in [docs/NOTES.md](docs/NOTES.md).
-
-## License
-
-GPL-3.0. Not affiliated with Naughty Dog or Sony.
+Architecture, game addresses and lessons learned: [docs/NOTES.md](docs/NOTES.md).
