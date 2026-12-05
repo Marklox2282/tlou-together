@@ -382,7 +382,28 @@ void FrameTick(uint64_t now) {
 		pv.inGame = me.inLevel;
 		pv.cutscene = me.cutscene;
 		pv.chapter = me.chapter;
-		if (me.inLevel) coop::RecordPartner(now, me.loc, 0);
+		// The game moves the player ~30 times a second: frames in between read the same spot. Only new
+		// spots go into the trail (else the follower moved in 30 Hz steps); after a stop the last spot is
+		// recorded again just before the new one, so the trail does not glide across the pause.
+		static coop::Loc prev;
+		static uint64_t prevT = 0, lastRec = 0, frames = 0, moves = 0, lastStat = 0;
+		if (me.inLevel) {
+			++frames;
+			if (!prevT || memcmp(&prev, &me.loc, sizeof(prev)) != 0) {
+				++moves;
+				if (prevT && now - lastRec > 100) coop::RecordPartner((std::min)(prevT, now - 12), prev, 0);  // the trail takes samples 12 ms apart
+				coop::RecordPartner(now, me.loc, 0);
+				lastRec = now;
+				prev = me.loc;
+			}
+			prevT = now;
+		}
+		if (now - lastStat >= 5000) {
+			if (frames) Log("F10: 5 s: %llu frames, %llu with a new player position", static_cast<unsigned long long>(frames),
+				static_cast<unsigned long long>(moves));
+			lastStat = now;
+			frames = moves = 0;
+		}
 	}
 	coop::SetPartner(pv);
 

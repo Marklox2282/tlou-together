@@ -110,6 +110,10 @@ std::atomic<bool> g_mainMenu{ true }, g_reopen{ false };
 std::atomic<ULONGLONG> g_labelsUntil{ 0 }, g_reopenAfter{ 0 };
 int g_textTurn = 0;
 uintptr_t g_box = 0, g_boxVtbl = 0;  // the open lobby window (main thread)
+// Its text and title element handles (box+0x9D0..+0x9F0) as opened: a window closed with Esc is never
+// answered, and its memory may become another window of the same kind, which gets new handles.
+uint64_t g_boxSig[4] = {};
+constexpr uintptr_t kBoxElements = 0x9D0;
 std::string g_shownText;
 
 // Texts are given to the game as pointers: fixed buffers, rewritten whole.
@@ -241,6 +245,7 @@ bool OpenLobby(bool mainMenu) {
 		reinterpret_cast<void (*)(uintptr_t, uint64_t)>(base + kBoxTitleRva)(box, kLibraryText);  // without it the box did not show
 		g_box = box;
 		g_boxVtbl = *reinterpret_cast<const uintptr_t*>(box);
+		if (!engine::SafeCopy(g_boxSig, box + kBoxElements, sizeof(g_boxSig))) g_boxVtbl = 0;  // never updated
 		g_shownText = BodyText();
 		g_boxOpen = true;
 		g_reopen = false;
@@ -337,8 +342,12 @@ void ScriptTick() {
 		lastCheck = now;
 		const std::string text = BodyText();
 		uintptr_t vtbl = 0;
-		if (!engine::Read(g_box, vtbl) || vtbl != g_boxVtbl) {
+		uint64_t sig[4] = {};
+		if (!engine::Read(g_box, vtbl) || !g_boxVtbl || vtbl != g_boxVtbl || !engine::SafeCopy(sig, g_box + kBoxElements, sizeof(sig)) ||
+			memcmp(sig, g_boxSig, sizeof(sig)) != 0) {
 			g_box = 0;  // gone (closed without an answer): never touched again
+			g_boxOpen = false;
+			Log("menu: lobby window gone - no more updates");
 		} else if (text != g_shownText) {
 			g_shownText = text;
 			reinterpret_cast<void (*)(uintptr_t, uint64_t)>(engine::g_base + kBoxTextRva)(g_box,

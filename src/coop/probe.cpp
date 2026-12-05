@@ -33,12 +33,18 @@ constexpr int kCount = static_cast<int>(sizeof(kVariants) / sizeof(kVariants[0])
 std::atomic<bool> g_request{ false };
 int g_next = 0;
 uint64_t g_obj = 0, g_ref = 0, g_lastMove = 0, g_lastAuto = 0;
-int g_autoFails = 0;
-constexpr uint64_t kNetDelayMs = 120, kTestDelayMs = 1000;  // as the copy and the animation (session)  // automatic figures the game did not make in this level: after 3 the NPC copy stays
+int g_autoFails = 0;  // automatic figures the game did not make in this level: after 3 the NPC copy stays
+bool g_auto = false;  // the figure is the partner's (made by itself), not an F9 one
+std::string g_art;    // the look the figure was made with
+constexpr uint64_t kNetDelayMs = 120, kTestDelayMs = 1000;  // as the copy and the animation (session)
+
+std::string ArtFor(const coop::PartnerView& p, const coop::MeView& me) { return !p.look.empty() && !p.test ? p.look : me.look; }
 
 void Hide(uint64_t obj) {
 	Locator l{};
 	Call(g_dc.setVisible, { obj, 0 });
+	// Invisible alone left its collision standing there: no physics either (as the NPC copy's PutAway).
+	if (const uint64_t none = Call(g_dc.newBoxedValue, { 7, 0 })) Call(g_dc.sendEvent, { Sid("unphysicalize"), obj, none });  // 7 = boxed symbol
 	if (NpcLocator(obj, l)) {
 		l.pos[1] -= 1000.0f;
 		PlaceNpc(obj, l.pos, l.rot);
@@ -55,7 +61,7 @@ bool Try(const coop::PartnerView& p, const coop::MeView& me, bool quiet) {
 		if (!quiet) menu::Notify("F9: only in a level, not in a cutscene", "F9: только на уровне и не в катсцене");
 		return false;
 	}
-	const std::string art = !p.look.empty() && !p.test ? p.look : me.look;
+	const std::string art = ArtFor(p, me);
 	if (art.empty()) {
 		Log("probe: no look to use yet");
 		if (!quiet) menu::Notify("F9: no look yet, try again in a few seconds", "F9: облика ещё нет, попробуйте через пару секунд");
@@ -84,6 +90,8 @@ bool Try(const coop::PartnerView& p, const coop::MeView& me, bool quiet) {
 			at.pos[0], at.pos[1], at.pos[2]);
 		if (id && located) {
 			g_obj = id;
+			g_art = art;
+			g_auto = quiet || p.connected || p.test;
 			// A SimpleNpc stands in T-pose until it is told to do something: idle starts its animations.
 			if (g_dc.simpleNpcIdle && v.type == kVariants[0].type) {
 				Call(g_dc.simpleNpcIdle, { id });
@@ -107,12 +115,35 @@ bool Active() { return g_obj != 0; }
 void Tick(const coop::PartnerView& p, const coop::MeView& me, uint64_t now) {
 	if (!me.inLevel) {  // gone with the level
 		g_obj = g_ref = 0;
+		g_auto = false;
 		g_autoFails = 0;
 	}
-	if (g_request.exchange(false)) Try(p, me, false);
+	if (g_request.exchange(false)) {
+		if (g_obj && !(p.connected || p.test)) {  // F9 again: off
+			Hide(g_obj);
+			g_obj = 0;
+			g_auto = false;
+			Log("probe: F9 off - figure removed");
+			menu::Notify("F9: figure removed", "F9: фигура убрана");
+		} else {
+			Try(p, me, false);
+		}
+	}
 	// The partner (or the F10 test partner) is this figure: made by itself, the NPC copy only if the
 	// game makes no figure here.
 	const bool partner = (p.connected || p.test) && me.inLevel && !me.cutscene;
+	const bool partnerGone = !(p.connected || p.test) && me.inLevel;
+	// The partner left (or F10 off): their figure goes too, it must not start copying the own player.
+	// The partner took another look (another hero): a new figure with it, the old one cannot play it.
+	const std::string art = partner ? ArtFor(p, me) : std::string();
+	if (g_obj && g_auto && (partnerGone || (!art.empty() && art != g_art))) {
+		Log(partnerGone ? "probe: no partner any more - figure removed" : "probe: the partner's look changed (%s) - new figure", art.c_str());
+		Hide(g_obj);
+		g_obj = 0;
+		g_auto = false;
+		g_autoFails = 0;
+		g_lastAuto = 0;
+	}
 	if (partner && !g_obj && g_autoFails < 3 && now - g_lastAuto >= 5000) {
 		g_lastAuto = now;
 		if (Try(p, me, true)) {
@@ -139,6 +170,7 @@ void Tick(const coop::PartnerView& p, const coop::MeView& me, uint64_t now) {
 		Locator cur{};
 		if (!NpcLocator(g_obj, cur)) {
 			Log("probe: the figure is gone");
+			g_auto = false;
 			g_obj = 0;
 			return;
 		}

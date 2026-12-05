@@ -7,6 +7,12 @@
 - F10 test partner: the figure follows the own trail 1 s behind with the own animation 1 s later, as a
   partner over the network would.
 - The lobby window updates while open.
+- F9 again removes the figure.
+- Fixed: the figure stayed (and copied the own player) after F10 off or the partner leaving; a removed
+  figure left its collision behind.
+- Fixed: the partner's figure is made again when the partner changes look or hero.
+- Fixed: a clip made for another skeleton is never played on the figure (could crash the game).
+- Fixed: the lobby window is no longer updated after it was closed with Esc.
 
 ## 1.2.0
 

@@ -155,8 +155,7 @@ void Link::OnAnim(const uint8_t* data, int len, uint64_t from) {
 	lastAnimSeq_ = h.seq;
 	anim_.assign(reinterpret_cast<const uint32_t*>(data + sizeof(h)), reinterpret_cast<const uint32_t*>(data + len));
 	animMs_ = h.senderMs;
-	haveAnim_ = true;
-	lastHeard_ = GetTickCount64();
+	haveAnim_ = true;  // counts as heard after the receive loop (the tick's clock)
 }
 
 bool Link::TakeAnim(std::vector<uint32_t>& out, uint32_t& senderMs) {
@@ -286,6 +285,11 @@ std::vector<Packet> Link::Tick(uint64_t nowMs) {
 	}
 	Packet p;
 	uint64_t from = 0;
+	struct AnimHeard {
+		Link& l;
+		uint64_t now;
+		~AnimHeard() { if (l.haveAnim_ && l.state_ == State::Connected) l.lastHeard_ = now; }
+	} animHeard{ *this, nowMs };
 	while (ReceiveOne(p, from)) {
 		if (p.type == kHello) {
 			OnHello(p, from, nowMs);

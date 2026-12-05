@@ -147,17 +147,20 @@ void Capture(uintptr_t list, uint32_t cursorIn) {
 	++g_captured;
 }
 
-uintptr_t LookupClip(uint32_t skel, uint64_t name) {
+uintptr_t LookupClip(uint32_t skel, uint64_t name, uint32_t hier) {
 	struct Result { uint32_t type, pad; uint64_t sid; uintptr_t clip; } res{};
 	using Fn = Result*(__fastcall*)(Result*, uint32_t, uint64_t);
 	reinterpret_cast<Fn>(g_base + kLookupAnimExactRva)(&res, skel, name);
 	// A clip whose data is not loaded (yet / any more) crashed the old mod: such a clip is not played.
-	return res.clip && *reinterpret_cast<const uintptr_t*>(res.clip + kClipData) ? res.clip : 0;
+	// Neither is a clip made for another skeleton (the partner on another hero): it reads joints the
+	// figure does not have.
+	const uintptr_t data = res.clip ? *reinterpret_cast<const uintptr_t*>(res.clip + kClipData) : 0;
+	return data && *reinterpret_cast<const uint32_t*>(data + kHierId) == hier ? res.clip : 0;
 }
 
 // Writes the received list (clips looked up in this game now) as the figure's. Returns what
 // CreateAnimCmds returns (the slot count's address; the caller reads it) or 0: the game builds its own.
-uintptr_t Replay(uintptr_t list) {
+uintptr_t Replay(uintptr_t list, uint32_t hier) {
 	uint32_t* buf = *reinterpret_cast<uint32_t**>(list);
 	const uint32_t cursorIn = *reinterpret_cast<const uint32_t*>(list + kListCursor);
 	if (!buf) return 0;
@@ -173,7 +176,7 @@ uintptr_t Replay(uintptr_t list) {
 			uint64_t name = 0;
 			memcpy(&name, w + 2, 8);
 			++clips;
-			if (const uintptr_t clip = LookupClip(w[1], name)) {
+			if (const uintptr_t clip = LookupClip(w[1], name, hier)) {
 				out[o] = Cmd(kClip, 6);
 				out[o + 1] = w[6];
 				memcpy(out + o + 2, &clip, 8);
@@ -223,7 +226,9 @@ uintptr_t __fastcall Hook_CreateAnimCmds(uintptr_t ac, uintptr_t ctx, uintptr_t 
 			// character with the player's skeleton gets the list.
 			const uintptr_t skel = SkeletonOf(ac);
 			if (skel && skel == g_playerSkel.load(std::memory_order_relaxed)) {
-				if (const uintptr_t r = Replay(list)) return r;
+				const uintptr_t hierObj = *reinterpret_cast<const uintptr_t*>(skel + kSkelHierarchy);
+				const uint32_t hier = hierObj ? *reinterpret_cast<const uint32_t*>(hierObj + kHierId) : 0;
+				if (const uintptr_t r = hier ? Replay(list, hier) : 0) return r;
 			} else {
 				++g_otherRig;
 			}

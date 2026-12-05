@@ -55,7 +55,7 @@ The host starts the story; the guest is loaded to the same place by itself.
 | F5 | Load your partner's chapter |
 | F6 | Disconnect / leave the lobby |
 | F8 | Without a lobby: connect to a Steam friend who also pressed F8 |
-| F9 | Make the partner's figure again; alone: a figure next to you that copies you |
+| F9 | Make the partner's figure again; alone: a figure next to you that copies you (F9 again removes it) |
 | F10 | Test partner (alone): a figure follows your trail 1 s behind with your movements |
 | F11 | Puppet mode for the NPC copy (it is put exactly where the partner is) |
 
