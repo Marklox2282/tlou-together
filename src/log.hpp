@@ -1,7 +1,7 @@
 #pragma once
 #include <string>
 
-// tlou-coop.log next to the game (the previous run is kept as tlou-coop.prev.log).
+// tlou-together-3.log next to the game (the previous run is kept as tlou-together-3.prev.log).
 void OpenLog(const std::wstring& path);
 void Log(const char* fmt, ...);
 void CloseLog();

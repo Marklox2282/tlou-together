@@ -32,20 +32,18 @@ public:
 	void Leave();                      // leave the lobby and stop
 	void Invite();                     // Steam overlay invite window for the own lobby
 
-	// Receives everything; returns the partner's packets (hello/ping handled inside, old poses dropped).
+	// Receives everything; returns the partner's packets (hello/ping handled inside, old states dropped).
 	std::vector<Packet> Tick(uint64_t nowMs);
 	// Fills magic, version, seq and the own chapter; unreliable by default.
 	void Send(Packet p, bool reliable = false);
 	void SetChapter(uint64_t node, uint64_t task) { node_ = node, task_ = task; }
-	// The own animation list (unreliable); the partner's newest one since the last call (false: none).
-	void SendAnim(const uint32_t* list, uint32_t count, uint32_t senderMs);
-	bool TakeAnim(std::vector<uint32_t>& out, uint32_t& senderMs);
 
 	State GetState() const { return state_; }
 	bool Connected() const { return state_ == State::Connected; }
 	// Who leads (host): the lobby owner; without a lobby the bigger Steam id / the smaller UDP port.
 	bool Host() const;
 	const std::string& PeerName() const { return peerName_; }
+	uint32_t Generation() const { return peerToken_; }
 	int Ping() const { return ping_; }  // ms round trip, -1 unknown
 	// A partner with another mod version knocked in the last 15 s (0: none). They are not connected.
 	uint32_t PeerOtherVersion(uint64_t nowMs) const { return otherVersion_ && nowMs - otherAt_ < 15000 ? otherVersion_ : 0; }
@@ -60,7 +58,6 @@ public:
 private:
 	void SendTo(uint64_t steamId, const Packet& p, bool reliable);
 	bool ReceiveOne(Packet& p, uint64_t& from);
-	void OnAnim(const uint8_t* data, int len, uint64_t from);
 	void OnHello(const Packet& p, uint64_t from, uint64_t nowMs);
 	void Lost(const char* why);
 	void PollLobby(uint64_t nowMs);
@@ -76,15 +73,12 @@ private:
 	uint64_t peer_ = 0;                // partner's Steam id
 	std::string peerName_;
 	uint64_t node_ = 0, task_ = 0;
-	uint32_t seq_ = 0, lastPoseSeq_ = 0, sessionToken_ = 0, peerToken_ = 0;
+	uint32_t seq_ = 0, lastStateSeq_ = 0, sessionToken_ = 0, peerToken_ = 0, previousToken_ = 0;
 	uint64_t lastHello_ = 0, lastHeard_ = 0, lastPing_ = 0, lastLog_ = 0;
 	int ping_ = -1, pongs_ = 0;
 	uint32_t otherVersion_ = 0;
 	uint64_t otherAt_ = 0;
 	bool otherProtocolLogged_ = false;
-	uint32_t animSeq_ = 0, lastAnimSeq_ = 0, animMs_ = 0;
-	std::vector<uint32_t> anim_;
-	bool haveAnim_ = false;
 	// lobby
 	uint64_t lobby_ = 0, lobbyCall_ = 0, owner_ = 0;
 	int lobbyCallKind_ = 0, lobbyFailure_ = 0;

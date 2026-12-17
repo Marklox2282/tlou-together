@@ -5,6 +5,7 @@
 // Also the on-screen notes (the game's HUD message).
 #include <cstdint>
 #include <string>
+#include "locator.hpp"
 
 namespace menu {
 
@@ -30,6 +31,7 @@ using ActionFn = void (*)(Action);   // called from the game's menu thread
 
 bool Install(LobbyFn lobby, ActionFn action);  // false: a hook failed, the item stays hidden
 void OnFrame();      // frame thread: registers the item's description once
+void SetLocator(locator::Target t);
 void ScriptTick();   // every script call (cheap): notes and reopening the window, main thread only
 bool Russian();      // the game's text is Russian
 

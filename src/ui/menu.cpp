@@ -68,12 +68,12 @@ const Lang kEn = {
 	"Lobby code: %s - it is copied, paste it to your friend in a chat.",
 	"You are in %s's lobby, connecting...",
 	"Connecting...",
-	"Connected to %s.<br>The host starts the story (Continue or a chapter) - the partner is loaded to the same place by itself.<br>In game: F7 - go to your partner, F5 - load your partner's chapter, F6 - disconnect.",
-	"This window does not update by itself: close it and open Multiplayer again in a few seconds.",
+	"Connected to %s.<br>F7 - partner direction and distance. Story progress is separate.<br>F6 - disconnect.",
+	"Waiting... this window updates by itself.",
 	"Could not create the lobby: no connection to Steam. Check that Steam is online and a VPN does not block it.",
 	"Could not join the lobby: it is closed, full or the code is wrong.",
 	"Your partner has mod %s, you have %s. Install the same version on both computers.",
-	"tlou-coop %s",
+	"tlou-together %s",
 	"CREATE LOBBY", "JOIN BY CODE", "INVITE FRIEND", "OK", "GO TO PARTNER", "LEAVE LOBBY", "LOBBY",
 };
 
@@ -87,12 +87,12 @@ const Lang kRu = {
 	"Код лобби: %s - он уже скопирован, вставьте его другу в чат.",
 	"Вы в лобби игрока %s, соединение...",
 	"Соединение...",
-	"Подключено: %s.<br>Хост начинает сюжет («Продолжить» или глава) - напарник загрузится туда же сам.<br>В игре: F7 - к напарнику, F5 - загрузить главу напарника, F6 - отключиться.",
-	"Это окно само не обновляется: закройте его и откройте «Мультиплеер» снова через пару секунд.",
+	"Подключено: %s.<br>F7 - направление и расстояние до напарника. Сюжет у каждого свой.<br>F6 - отключиться.",
+	"Ждём... окно обновится само.",
 	"Не удалось создать лобби: нет связи со Steam. Проверьте, что Steam в сети и VPN его не блокирует.",
 	"Не удалось войти в лобби: оно закрыто, заполнено или код неверный.",
 	"У напарника мод %s, у вас %s. Поставьте одинаковую версию на оба компьютера.",
-	"tlou-coop %s",
+	"tlou-together %s",
 	"СОЗДАТЬ ЛОББИ", "ВОЙТИ ПО КОДУ", "ПРИГЛАСИТЬ ДРУГА", "ОК", "К НАПАРНИКУ", "ПОКИНУТЬ ЛОББИ", "ЛОББИ",
 };
 
@@ -203,7 +203,7 @@ const char* TextLookup(void* db, uint64_t key, bool* found) {
 	if (labels) {
 		if (key == kYesText) {
 			if (!g_boxInLobby) return l.create;
-			if (g_boxConnected && !g_mainMenu) return l.goTo;
+			// "GO TO PARTNER" (l.goTo) comes back with the teleport (stage 2).
 			return g_boxHost ? l.invite : l.ok;
 		}
 		return g_boxInLobby ? l.leave : l.joinCode;
@@ -279,7 +279,6 @@ void OnAnswer(safetyhook::Context& ctx) {
 	Action a = Action::None;
 	if (button == kMessageBoxOk) {
 		if (!g_boxInLobby) a = Action::CreateLobby;
-		else if (g_boxConnected && !g_mainMenu) a = Action::GoToPartner;
 		else if (g_boxHost) a = Action::Invite;
 	} else if (button == kMessageBoxCancel) {
 		a = g_boxInLobby ? Action::Leave : Action::JoinByCode;
@@ -316,6 +315,13 @@ void OnFrame() {
 	Log("menu: description %s", src ? "registered" : "FAILED");
 }
 
+static locator::Target target;
+void SetLocator(locator::Target t) {
+    AcquireSRWLockExclusive(&g_noteLock);
+    target=t;
+    ReleaseSRWLockExclusive(&g_noteLock);
+}
+
 void ScriptTick() {
 	if (GetCurrentThreadId() != g_mainThread.load(std::memory_order_relaxed)) return;
 	// Notes: one at a time, every 4 s (the HUD message is a script function: main thread).
@@ -336,7 +342,28 @@ void ScriptTick() {
 			Log("note: %s", text.c_str());
 		}
 	}
-	// The open window: new text when the lobby changed (a friend joined, connected, the code came).
+	// A locator is transient, never queued behind old coordinates.
+    static ULONGLONG lastCue=0;
+    if(g_installed && !g_boxOpen && now-lastNote>=4000 && now-lastCue>=1000) {
+        lastCue=now;
+        AcquireSRWLockShared(&g_noteLock);
+        const auto t=target;
+        ReleaseSRWLockShared(&g_noteLock);
+        if(t.mode!=sync4::Mode::waiting && t.mode!=sync4::Mode::cinematic &&
+           now-t.sampled<=500 && engine::InLevel() && !engine::InCutscene()) {
+            locator::Rotation rotation{};
+            if(t.mode==sync4::Mode::tracking) {
+                auto camera=engine::CurrentView();
+                if(camera.ok) std::copy_n(camera.cam.rot,4,rotation.begin());
+            }
+            auto text=locator::label(t,rotation,Russian(),now);
+            if(!text.empty()) {
+                Store(g_note,sizeof(g_note),text);
+                engine::HudMessage(kNoteText,0.95f);
+            }
+        }
+    }
+    // The open window: new text when the lobby changed (a friend joined, connected, the code came).
 	static ULONGLONG lastCheck = 0;
 	if (g_installed && g_boxOpen && g_box && now - lastCheck >= 250) {
 		lastCheck = now;

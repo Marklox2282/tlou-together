@@ -1,5 +1,11 @@
-build/
-build-*/
-build-config.txt
-*.log
+/build/
+/release/
+/out/
 .vs/
+*.log
+*.ini
+*.key
+*.pdb
+*.dll
+*.exe
+*.zip

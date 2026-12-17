@@ -25,7 +25,7 @@ bool Link::Start(const LinkConfig& cfg, uint64_t nowMs) {
 	name_ = cfg.name;
 	if (steam_) {
 		if (!steam::Init()) {
-			Log("net: Steam is unavailable; set peer_ip in tlou-coop.ini for LAN play");
+			Log("net: Steam is unavailable; set peer_ip in tlou-together-4.ini for LAN play");
 			return false;
 		}
 		if (name_.empty()) name_ = steam::MyName();
@@ -79,7 +79,7 @@ void Link::Stop() {
 	state_ = State::Off;
 	peer_ = 0;
 	peerName_.clear();
-	lastPoseSeq_ = lastAnimSeq_ = 0;
+	lastStateSeq_ = 0;
 	peerToken_ = 0;
 	otherVersion_ = 0;
 	otherAt_ = 0;
@@ -120,50 +120,10 @@ void Link::Send(Packet p, bool reliable) {
 	p.protocol = kProtocol;
 	p.modVersion = modVersion_;
 	p.seq = ++seq_;
+	if (p.type == kState) p.aux = sessionToken_;
 	if (!p.senderMs) p.senderMs = static_cast<uint32_t>(GetTickCount64());
 	if (!p.chapterNode) p.chapterNode = node_, p.chapterTask = task_;
 	SendTo(peer_, p, reliable);
-}
-
-void Link::SendAnim(const uint32_t* list, uint32_t count, uint32_t senderMs) {
-	if (state_ != State::Connected || !list || !count || count > kMaxAnimDwords) return;
-	AnimHeader h;
-	h.count = static_cast<uint16_t>(count);
-	h.seq = ++animSeq_;
-	h.senderMs = senderMs;
-	std::vector<uint8_t> buf(sizeof(h) + count * 4);
-	memcpy(buf.data(), &h, sizeof(h));
-	memcpy(buf.data() + sizeof(h), list, count * 4);
-	if (steam_) {
-		steam::Send(peer_, buf.data(), static_cast<int>(buf.size()), false);
-	} else if (sock_ != ~uintptr_t(0)) {
-		sockaddr_in to{};
-		to.sin_family = AF_INET;
-		to.sin_addr.s_addr = peerAddr_;
-		to.sin_port = peerPort_;
-		sendto(static_cast<SOCKET>(sock_), reinterpret_cast<const char*>(buf.data()), static_cast<int>(buf.size()), 0,
-			reinterpret_cast<sockaddr*>(&to), sizeof(to));
-	}
-}
-
-void Link::OnAnim(const uint8_t* data, int len, uint64_t from) {
-	if (state_ != State::Connected || (steam_ && from != peer_)) return;
-	AnimHeader h;
-	memcpy(&h, data, sizeof(h));
-	// Unreliable: an older list arriving after a newer one is dropped (reset with the pose sequence).
-	if (lastAnimSeq_ && static_cast<int32_t>(h.seq - lastAnimSeq_) <= 0) return;
-	lastAnimSeq_ = h.seq;
-	anim_.assign(reinterpret_cast<const uint32_t*>(data + sizeof(h)), reinterpret_cast<const uint32_t*>(data + len));
-	animMs_ = h.senderMs;
-	haveAnim_ = true;  // counts as heard after the receive loop (the tick's clock)
-}
-
-bool Link::TakeAnim(std::vector<uint32_t>& out, uint32_t& senderMs) {
-	if (!haveAnim_) return false;
-	haveAnim_ = false;
-	out.swap(anim_);
-	senderMs = animMs_;
-	return true;
 }
 
 bool Link::ReceiveOne(Packet& p, uint64_t& from) {
@@ -173,15 +133,11 @@ bool Link::ReceiveOne(Packet& p, uint64_t& from) {
 		if (steam_) {
 			std::vector<uint8_t> buf;
 			if (!steam::Receive(buf, from)) return false;
-			if (ValidAnimMessage(buf.data(), static_cast<int>(buf.size()))) {
-				OnAnim(buf.data(), static_cast<int>(buf.size()), from);
-				continue;
-			}
 			ok = Valid(buf.data(), static_cast<int>(buf.size()), &other);
 			if (ok) memcpy(&p, buf.data(), sizeof(p));
 		} else {
 			if (sock_ == ~uintptr_t(0)) return false;
-			char buf[sizeof(AnimHeader) + kMaxAnimDwords * 4];
+			char buf[sizeof(Packet) * 2];
 			sockaddr_in src{};
 			int srcLen = sizeof(src);
 			const int n = recvfrom(static_cast<SOCKET>(sock_), buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&src), &srcLen);
@@ -190,17 +146,13 @@ bool Link::ReceiveOne(Packet& p, uint64_t& from) {
 				return false;
 			}
 			if (src.sin_addr.s_addr != peerAddr_ || src.sin_port != peerPort_) continue;
-			if (ValidAnimMessage(buf, n)) {
-				OnAnim(reinterpret_cast<const uint8_t*>(buf), n, 0);
-				continue;
-			}
 			ok = Valid(buf, n, &other);
 			if (ok) memcpy(&p, buf, sizeof(p));
 		}
 		if (ok) return true;
 		if (other && !otherProtocolLogged_) {
 			otherProtocolLogged_ = true;
-			Log("net: a packet from another version of the mod (old tlou-together?) - both players need the same mod");
+			Log("net: a packet from another version of the mod (tlou-coop 1.x or tlou-together 0.x?) - both players need the same mod");
 		}
 	}
 }
@@ -230,13 +182,15 @@ void Link::OnHello(const Packet& p, uint64_t from, uint64_t nowMs) {
 	if (state_ == State::Connected) {
 		if (!steam_ || from == peer_) {
 			lastHeard_ = nowMs;
-			// Partner restarted before our 15 s timeout: reset pose sequence so seq=1.. is not dropped.
+			// Partner restarted before our 15 s timeout: reset the sequence so seq=1.. is not dropped.
+			if (p.seq && p.seq == previousToken_) return;
 			if (p.seq && p.seq != peerToken_) {
+				previousToken_ = peerToken_;
 				peerToken_ = p.seq;
-				lastPoseSeq_ = lastAnimSeq_ = 0;
+				lastStateSeq_ = 0;
 				ping_ = -1;
 				pongs_ = 0;
-				Log("net: %s restarted, resetting pose sequence", peerName_.c_str());
+				Log("net: %s restarted, resetting the sequence", peerName_.c_str());
 			}
 			if (p.aux == 0) SendTo(peer_, [&] { Packet r = Make(kHello); r.aux = 1; return r; }(), false);  // they still search
 		}
@@ -244,9 +198,10 @@ void Link::OnHello(const Packet& p, uint64_t from, uint64_t nowMs) {
 	}
 	peer_ = from;
 	peerName_ = !name.empty() ? name : steam_ ? steam::NameOf(from) : "partner";
+	previousToken_ = 0;
 	state_ = State::Connected;
 	lastHeard_ = nowMs;
-	lastPoseSeq_ = lastAnimSeq_ = 0;
+	lastStateSeq_ = 0;
 	peerToken_ = p.seq;
 	ping_ = -1;
 	pongs_ = 0;
@@ -285,17 +240,15 @@ std::vector<Packet> Link::Tick(uint64_t nowMs) {
 	}
 	Packet p;
 	uint64_t from = 0;
-	struct AnimHeard {
-		Link& l;
-		uint64_t now;
-		~AnimHeard() { if (l.haveAnim_ && l.state_ == State::Connected) l.lastHeard_ = now; }
-	} animHeard{ *this, nowMs };
 	while (ReceiveOne(p, from)) {
 		if (p.type == kHello) {
+			auto oldToken = peerToken_;
 			OnHello(p, from, nowMs);
+			if (oldToken != peerToken_) out.clear();
 			continue;
 		}
 		if (state_ != State::Connected || (steam_ && from != peer_)) continue;
+		if (p.type == kState && (p.aux != peerToken_ || p.modVersion != modVersion_)) continue;
 		lastHeard_ = nowMs;
 		switch (p.type) {
 		case kBye:
@@ -316,10 +269,10 @@ std::vector<Packet> Link::Tick(uint64_t nowMs) {
 				ping_ = ping_ < 0 ? rtt : (ping_ * 3 + rtt) / 4;
 			}
 			continue;
-		case kPose:
-			// Unreliable: drop poses that arrive after a newer one.
-			if (lastPoseSeq_ && static_cast<int32_t>(p.seq - lastPoseSeq_) <= 0) continue;
-			lastPoseSeq_ = p.seq;
+		case kState:
+			// Unreliable: drop states that arrive after a newer one.
+			if (lastStateSeq_ && static_cast<int32_t>(p.seq - lastStateSeq_) <= 0) continue;
+			lastStateSeq_ = p.seq;
 			break;
 		default:
 			break;
@@ -415,7 +368,7 @@ void Link::PollLobby(uint64_t nowMs) {
 	lastHello_ = 0;  // greet at once
 	(void)nowMs;
 	if (lobbyHost_) {
-		steam::SetLobbyData(lobby_, "tlou-coop", version::Name(modVersion_).c_str());
+		steam::SetLobbyData(lobby_, "tlou-together", version::Name(modVersion_).c_str());
 		Log("net: lobby created; opening the Steam invite window");
 		Invite();
 	} else {

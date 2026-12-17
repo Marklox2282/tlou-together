@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(tlou-coop LANGUAGES C CXX)
+project(Together4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,15 +27,14 @@ target_compile_options(core PRIVATE /W4 /utf-8)
 target_link_libraries(core PUBLIC ws2_32 bcrypt)
 
 add_library(winmm-thunks OBJECT src/proxy/winmm_thunks.asm)
-add_library(tlou-coop SHARED
+add_library(mod SHARED
     src/main.cpp
     src/proxy/winmm_proxy.cpp src/proxy/winmm_exports.def
-    src/game/engine.cpp src/game/spawners.cpp
-    src/coop/state.cpp src/coop/partner.cpp src/coop/enemies.cpp src/coop/objects.cpp src/coop/probe.cpp src/coop/mirror.cpp src/coop/story.cpp src/coop/session.cpp
-    src/ui/menu.cpp src/ui/clipboard.cpp src/update/update.cpp)
-target_compile_options(tlou-coop PRIVATE /W4 /utf-8)
-target_link_libraries(tlou-coop PRIVATE core winmm-thunks safetyhook winhttp)
-set_target_properties(tlou-coop PROPERTIES OUTPUT_NAME winmm PREFIX "")
+    src/game/engine.cpp src/game/world.cpp
+    src/session.cpp src/ui/menu.cpp src/ui/clipboard.cpp)
+target_compile_options(mod PRIVATE /W4 /utf-8)
+target_link_libraries(mod PRIVATE core winmm-thunks safetyhook winhttp)
+set_target_properties(mod PROPERTIES OUTPUT_NAME winmm PREFIX "")
 
 add_executable(unittest tests/unittest.cpp)
 target_link_libraries(unittest PRIVATE core)
@@ -45,6 +44,12 @@ add_executable(netsim tests/netsim.cpp)
 target_link_libraries(netsim PRIVATE core)
 target_compile_options(netsim PRIVATE /W4 /utf-8)
 
-add_executable(signer tools/signer.cpp)
-target_link_libraries(signer PRIVATE core)
-target_compile_options(signer PRIVATE /W4 /utf-8)
+enable_testing()
+add_executable(sync_test tests/sync_test.cpp)
+target_link_libraries(sync_test PRIVATE core)
+add_executable(locator_test tests/locator_test.cpp)
+target_link_libraries(locator_test PRIVATE core)
+target_compile_options(locator_test PRIVATE /utf-8)
+foreach(t unittest netsim sync_test locator_test)
+  add_test(NAME ${t} COMMAND ${t})
+endforeach()

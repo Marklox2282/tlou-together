@@ -181,4 +181,3 @@ EXPORTS
     waveOutSetVolume @180
     waveOutUnprepareHeader @181
     waveOutWrite @182
-    TlouCoopRun

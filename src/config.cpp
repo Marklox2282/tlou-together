@@ -7,16 +7,12 @@
 namespace {
 
 constexpr const char* kDefault =
-	"; tlou-coop settings. Lines starting with ; are comments.\n"
-	"; name       = shown to your partner; empty = your Steam name.\n"
-	"; peer_ip    = empty: connect through Steam (lobby or F8). An IP: direct UDP on a LAN.\n"
+	"; tlou-together settings. Lines starting with ; are comments.\n"
+	"; name = shown to your partner; empty = your Steam name.\n"
+	"; peer_ip = empty: connect through Steam (lobby or F8). An IP: direct UDP on a LAN.\n"
 	"; port, peer_port = UDP ports for peer_ip mode.\n"
-	"; shared_death = on: when your partner dies you reload your checkpoint too.\n"
-	"; enemies_see_partner = on: enemies attack your partner's character as well.\n"
-	"; partner_outline = on: your partner is outlined through walls when more than 12 m away.\n"
-	"; follow_chapter = on: the guest loads the host's chapter when they are in different chapters.\n"
-	"; auto_update = on: at game start download a newer signed version of the mod.\n"
-	"name=\npeer_ip=\nport=7777\npeer_port=7777\nshared_death=on\nenemies_see_partner=on\npartner_outline=on\nfollow_chapter=on\nauto_update=on\n";
+    "; F7: partner locator. F9: offline trail. F6: disconnect. Updates disabled.\n"
+    "name=\npeer_ip=\nport=7777\npeer_port=7777\n";
 
 std::string Trim(std::string s) {
 	while (!s.empty() && strchr(" \t\r\n", s.back())) s.pop_back();
@@ -24,8 +20,6 @@ std::string Trim(std::string s) {
 	while (i < s.size() && strchr(" \t", s[i])) ++i;
 	return s.substr(i);
 }
-
-bool On(const std::string& v) { return v != "off" && v != "0" && v != "false" && v != "no"; }
 
 }  // namespace
 
@@ -44,11 +38,6 @@ Config ParseConfig(const std::string& text) {
 		else if (key == "peer_ip") c.peerIp = value;
 		else if (key == "port") c.port = static_cast<uint16_t>(atoi(value.c_str()));
 		else if (key == "peer_port") c.peerPort = static_cast<uint16_t>(atoi(value.c_str()));
-		else if (key == "shared_death") c.sharedDeath = On(value);
-		else if (key == "enemies_see_partner") c.enemiesSeePartner = On(value);
-		else if (key == "partner_outline") c.partnerOutline = On(value);
-		else if (key == "follow_chapter") c.followChapter = On(value);
-		else if (key == "auto_update") c.autoUpdate = On(value);
 	}
 	return c;
 }
